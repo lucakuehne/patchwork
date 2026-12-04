@@ -37,6 +37,7 @@ import {
   wallPolygons,
   wallsAlong,
   rackAirflowDirection,
+  rackDoors,
   rackPolygon,
   placedRacks,
   RACK_DEFAULTS,
@@ -353,6 +354,27 @@ describe('Racks', () => {
       [1.5, 3.3],
       [1.5, 2.7],
     ]);
+  });
+
+  it('Türen vorne und hinten: Türblatt nach aussen, Anschlag von vorne vor der Seite gesehen', () => {
+    // Rack 600 × 1000 mm in (2, 3): vorne y = 3.5, hinten y = 2.5; von vorne rechts ist +x, von hinten rechts ist −x
+    expect(rackDoors(rack())).toEqual({ leaves: [], arcs: [] });
+    const single = rackDoors(rack({ frontDoor: 'single', frontHinge: 'right', backDoor: 'single', backHinge: 'right' }));
+    expect(single.leaves.map(round)).toEqual([
+      [[2.3, 3.5], [2.3, 4.1]],
+      [[1.7, 2.5], [1.7, 1.9]],
+    ]);
+    expect(single.arcs[0]).toMatch(/^M 2.3 4.1 A 0.6 0.6 0 0 [01] 1.7 3.5$/);
+    expect(rackDoors(rack({ frontDoor: 'single', frontHinge: 'left' })).leaves.map(round)).toEqual([[[1.7, 3.5], [1.7, 4.1]]]);
+    // Zweiflüglig: zwei halbe Flügel, die sich in der Mitte treffen
+    const double = rackDoors(rack({ backDoor: 'double' }));
+    expect(double.leaves.map(round)).toEqual([
+      [[1.7, 2.5], [1.7, 2.2]],
+      [[2.3, 2.5], [2.3, 2.2]],
+    ]);
+    expect(double.arcs.every((a) => a.endsWith(' 2 2.5'))).toBe(true);
+    // Gedreht um 90°: die Vorderseite zeigt nach links, das Türblatt geht nach links auf
+    expect(rackDoors(rack({ rotation: 90, frontDoor: 'single' })).leaves.map(round)).toEqual([[[1.5, 3.3], [0.9, 3.3]]]);
   });
 
   it('Luftstrom als Richtung im Plan, mit der Drehung', () => {

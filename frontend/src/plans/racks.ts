@@ -1,4 +1,13 @@
-import { RACK_AIRFLOW_LABELS, RACK_DEFAULTS, RACK_KIND_LABELS, RACK_NUMBERING_LABELS, isPlaced, pointInPolygon } from './geometry';
+import {
+  RACK_AIRFLOW_LABELS,
+  RACK_DEFAULTS,
+  RACK_HINGE_LABELS,
+  RACK_KIND_LABELS,
+  RACK_NUMBERING_LABELS,
+  isOpenRack,
+  isPlaced,
+  pointInPolygon,
+} from './geometry';
 import type { PlanArea, PlanRack } from '../types';
 
 /** Angaben eines Racks ohne Lage: so bearbeitet sie die Liste der Racks (Entscheid vom 04.12.2026) */
@@ -19,7 +28,17 @@ export const rackDetails = (r: PlanRackDetails): PlanRackDetails => ({
   weight: r.weight,
   maxWeight: r.maxWeight,
   airflow: r.airflow,
+  frontDoor: r.frontDoor,
+  frontHinge: r.frontHinge,
+  backDoor: r.backDoor,
+  backHinge: r.backHinge,
 });
+
+/** Tür einer Seite in Worten: «einflüglig, Anschlag rechts», «zweiflüglig» oder «keine» */
+export function doorText(door: PlanRack['frontDoor'], hinge: PlanRack['frontHinge']): string {
+  if (door === 'single') return `einflüglig, ${RACK_HINGE_LABELS[hinge]}`;
+  return door === 'double' ? 'zweiflüglig' : 'keine';
+}
 
 export const newRackDetails = (name = ''): PlanRackDetails => ({ name, ...RACK_DEFAULTS });
 
@@ -52,6 +71,9 @@ export function rackFacts(r: PlanRackDetails): { label: string; value: string }[
     { label: 'Gewicht', value: formatKg(r.weight) },
     { label: 'Maximalgewicht', value: formatKg(r.maxWeight) },
     { label: 'Luftstrom', value: RACK_AIRFLOW_LABELS[r.airflow] },
+    // Türen nur bei geschlossenen Racks
+    { label: 'Tür vorne', value: isOpenRack(r.kind) ? null : doorText(r.frontDoor, r.frontHinge) },
+    { label: 'Tür hinten', value: isOpenRack(r.kind) ? null : doorText(r.backDoor, r.backHinge) },
   ];
   return facts.filter((f): f is { label: string; value: string } => f.value !== null);
 }

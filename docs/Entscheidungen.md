@@ -632,6 +632,15 @@ automatisch gesetzt.
   - Die Suche der Liste findet Name, Beschreibung, Raum und Typ. Die Liste ist sortiert wie der Baum (Standort,
     Gebäude, Stockwerk von oben nach unten), dann nach Namen.
   - Liegt das Gewicht über dem Maximalgewicht, erscheint nur ein Hinweis; speichern geht trotzdem.
+- **Türen eines Racks** (bestätigt am 04.12.2026): vorne und hinten je «Keine», «Einflüglig» oder «Zweiflüglig»,
+  Vorgabe «Keine» (auch für bestehende Racks).
+  - Eine einflüglige Tür hat einen Anschlag links oder rechts, gesehen von vorne vor dieser Seite des Racks. Bei einer
+    zweiflügligen Tür öffnet jeder Flügel zu seiner Seite, ohne weitere Angabe.
+  - Im Plan wie Raumtüren gezeichnet (Türblatt und gestrichelter Bogen ausserhalb des Racks, auch im Druck), Ebene
+    «Bauteile». So sieht man, wie viel Platz zum Öffnen nötig ist.
+  - In den Angaben «Tür vorne: einflüglig, Anschlag rechts» bzw. «Tür hinten: zweiflüglig»; nicht in der Tabelle der Liste.
+  - Bei offenen Racks (2 oder 4 Pfosten) sind die Felder für Türen ausgeblendet; beim Wechsel auf einen offenen Typ
+    fallen die Türen weg. Ein offenes Rack mit Tür lehnt der Server ab.
 - **Noch zu platzieren** (bestätigt am 04.12.2026): Ein in der Liste angelegtes Rack hat noch keine Lage im Plan.
   - Beim Anlegen in der Liste ist das Stockwerk Pflicht, ein Umriss braucht es dafür nicht.
   - Im Plan des Stockwerks stehen solche Racks rechts in den Angaben unter «Noch zu platzieren» (über der Liste der

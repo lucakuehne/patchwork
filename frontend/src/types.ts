@@ -1148,6 +1148,9 @@ export type PlanOpeningKind = 'door' | 'double' | 'opening';
 /** Racks (Entscheid vom 04.12.2026) */
 export type PlanRackKind = 'server' | 'network' | 'wall' | 'open2' | 'open4' | 'other';
 export type PlanRackAirflow = 'frontToBack' | 'backToFront' | 'leftToRight' | 'rightToLeft' | 'bottomToTop' | 'none';
+/** Tür eines Racks vorne bzw. hinten; Anschlag einer einflügligen Tür, gesehen von vorne vor dieser Seite */
+export type PlanRackDoor = 'none' | 'single' | 'double';
+export type PlanRackHinge = 'left' | 'right';
 /** Rack: Mitte in Metern (ohne Lage noch zu platzieren), Drehung in Grad (Vorderseite vor dem Drehen unten); Masse in mm, Gewichte in kg */
 export interface PlanRack {
   id: string;
@@ -1165,6 +1168,10 @@ export interface PlanRack {
   weight: number | null;
   maxWeight: number | null;
   airflow: PlanRackAirflow;
+  frontDoor: PlanRackDoor;
+  frontHinge: PlanRackHinge;
+  backDoor: PlanRackDoor;
+  backHinge: PlanRackHinge;
   /** Lage in Metern; null: noch zu platzieren (Entscheid vom 04.12.2026) */
   x: number | null;
   y: number | null;

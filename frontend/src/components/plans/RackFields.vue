@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { RACK_AIRFLOW_LABELS, RACK_KIND_LABELS, RACK_NUMBERING_LABELS } from '../../plans/geometry';
+import { computed, watch } from 'vue';
+import { RACK_AIRFLOW_LABELS, RACK_DOOR_LABELS, RACK_HINGE_LABELS, RACK_KIND_LABELS, RACK_NUMBERING_LABELS, isOpenRack } from '../../plans/geometry';
 import { rackInnerProblems, type PlanRackDetails } from '../../plans/racks';
 
 /**
  * Angaben eines Racks zum Bearbeiten (Entscheid vom 04.12.2026), im Plan rechts und im Fenster der Liste: Name,
  * Beschreibung, Typ, Höheneinheiten, Nummerierung, Masse aussen und innen (mm), Gewicht und Maximalgewicht (kg),
- * Luftstrom. Ändert das übergebene Objekt direkt; Zahlen gelten erst, wenn sie in den Grenzen liegen.
+ * Luftstrom, Türen vorne und hinten (bei offenen Racks ausgeblendet). Ändert das übergebene Objekt direkt; Zahlen gelten
+ * erst, wenn sie in den Grenzen liegen.
  */
 const props = defineProps<{ rack: PlanRackDetails; idPrefix: string; nameTaken?: boolean }>();
 
@@ -50,6 +51,21 @@ const maxWeight = optionalField('maxWeight', 0, 100000, false);
 const innerProblems = computed(() => rackInnerProblems(props.rack));
 const tooHeavy = computed(() => props.rack.weight !== null && props.rack.maxWeight !== null && props.rack.weight > props.rack.maxWeight);
 const id = (name: string) => `${props.idPrefix}-${name}`;
+
+/* Türen (Entscheid vom 04.12.2026): ein offenes Rack hat keine; beim Wechsel auf einen offenen Typ fallen sie weg */
+const open = computed(() => isOpenRack(props.rack.kind));
+watch(
+  () => props.rack.kind,
+  (kind) => {
+    if (!isOpenRack(kind)) return;
+    if (props.rack.frontDoor !== 'none') props.rack.frontDoor = 'none';
+    if (props.rack.backDoor !== 'none') props.rack.backDoor = 'none';
+  },
+);
+const sides = [
+  { key: 'front', label: 'Tür vorne', door: 'frontDoor', hinge: 'frontHinge', seen: 'von vorne gesehen' },
+  { key: 'back', label: 'Tür hinten', door: 'backDoor', hinge: 'backHinge', seen: 'von hinten gesehen' },
+] as const;
 </script>
 
 <template>
@@ -130,6 +146,20 @@ const id = (name: string) => `${props.idPrefix}-${name}`;
         <option v-for="(text, k) in RACK_AIRFLOW_LABELS" :key="k" :value="k">{{ text }}</option>
       </select>
     </div>
+    <div v-if="!open" class="pair">
+      <div v-for="side in sides" :key="side.key" class="field">
+        <label :for="id(`${side.key}-door`)">{{ side.label }}</label>
+        <select :id="id(`${side.key}-door`)" v-model="rack[side.door]" class="input">
+          <option v-for="(text, k) in RACK_DOOR_LABELS" :key="k" :value="k">{{ text }}</option>
+        </select>
+        <select v-if="rack[side.door] === 'single'" v-model="rack[side.hinge]" class="input" :aria-label="`Anschlag der ${side.label}`" :title="side.seen">
+          <option v-for="(text, k) in RACK_HINGE_LABELS" :key="k" :value="k">{{ text }}</option>
+        </select>
+      </div>
+    </div>
+    <span v-if="!open && (rack.frontDoor === 'single' || rack.backDoor === 'single')" class="hint">
+      Anschlag gesehen von vorne vor der jeweiligen Seite.
+    </span>
   </div>
 </template>
 
@@ -177,6 +207,11 @@ const id = (name: string) => `${props.idPrefix}-${name}`;
 }
 .error-text {
   color: var(--danger);
+}
+.hint {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-top: -6px;
 }
 .warning-text {
   color: var(--warning);

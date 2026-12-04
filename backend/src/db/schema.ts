@@ -931,8 +931,12 @@ export const planRacks = pgTable(
     weight: doublePrecision('weight'),
     maxWeight: doublePrecision('max_weight'),
     airflow: text('airflow').notNull().default('frontToBack'),
-    /** Mitte in Metern und Drehung in Grad (Vorderseite vor dem Drehen unten) */
-    // Lage in Metern; ohne Lage «noch zu platzieren» (Entscheid vom 04.12.2026)
+    /** Türen vorne und hinten: none, single (mit Anschlag left/right) oder double */
+    frontDoor: text('front_door').notNull().default('none'),
+    frontHinge: text('front_hinge').notNull().default('right'),
+    backDoor: text('back_door').notNull().default('none'),
+    backHinge: text('back_hinge').notNull().default('right'),
+    /** Mitte in Metern und Drehung in Grad (Vorderseite vor dem Drehen unten); ohne Lage «noch zu platzieren» */
     x: doublePrecision('x'),
     y: doublePrecision('y'),
     rotation: doublePrecision('rotation').notNull().default(0),

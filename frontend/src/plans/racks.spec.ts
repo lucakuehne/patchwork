@@ -21,7 +21,12 @@ describe('Racks: Angaben', () => {
   });
 
   it('Angaben zum Ansehen ohne leere', () => {
-    expect(rackFacts(rack).map((f) => f.label)).toEqual(['Typ', 'Höheneinheiten', 'Nummerierung', 'Aussen (B × T × H)', 'Luftstrom']);
+    expect(rackFacts(rack).map((f) => f.label)).toEqual(['Typ', 'Höheneinheiten', 'Nummerierung', 'Aussen (B × T × H)', 'Luftstrom', 'Tür vorne', 'Tür hinten']);
+    // Türen in Worten; offene Racks ohne Türen
+    const doors = rackFacts({ ...rack, frontDoor: 'single', frontHinge: 'left', backDoor: 'double' });
+    expect(doors.filter((f) => f.label.startsWith('Tür')).map((f) => f.value)).toEqual(['einflüglig, Anschlag links', 'zweiflüglig']);
+    expect(rackFacts(rack).find((f) => f.label === 'Tür vorne')?.value).toBe('keine');
+    expect(rackFacts({ ...rack, kind: 'open4' }).some((f) => f.label.startsWith('Tür'))).toBe(false);
     const full = rackFacts({ ...rack, innerWidth: 500, weight: 120, maxWeight: 1000 });
     expect(full.find((f) => f.label === 'Innen (B × T × H)')?.value).toBe('500 × – × – mm');
     expect(full.find((f) => f.label === 'Maximalgewicht')?.value).toBe('1000 kg');

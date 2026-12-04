@@ -3,7 +3,10 @@ import {
   AREA_KIND_LABELS,
   AREA_KINDS,
   OPENING_KINDS,
+  OPEN_RACK_KINDS,
   RACK_AIRFLOWS,
+  RACK_DOORS,
+  RACK_HINGES,
   RACK_KINDS,
   RACK_NUMBERINGS,
   WALL_ALIGNS,
@@ -105,6 +108,10 @@ export const rackDetailsSchema = z.object({
   weight: kg('Gewicht'),
   maxWeight: kg('Maximalgewicht'),
   airflow: z.enum(RACK_AIRFLOWS).default('frontToBack'),
+  frontDoor: z.enum(RACK_DOORS).default('none'),
+  frontHinge: z.enum(RACK_HINGES).default('right'),
+  backDoor: z.enum(RACK_DOORS).default('none'),
+  backHinge: z.enum(RACK_HINGES).default('right'),
 });
 export type RackDetails = z.infer<typeof rackDetailsSchema>;
 
@@ -115,7 +122,9 @@ export function rackProblems(r: RackDetails): string[] {
     ['Tiefe', r.innerDepth, r.outerDepth],
     ['Höhe', r.innerHeight, r.outerHeight],
   ] as const;
-  return inner.filter(([, i, o]) => i !== null && i > o).map(([what]) => `Rack «${r.name}»: ${what} innen grösser als aussen`);
+  const problems = inner.filter(([, i, o]) => i !== null && i > o).map(([what]) => `Rack «${r.name}»: ${what} innen grösser als aussen`);
+  if (OPEN_RACK_KINDS.includes(r.kind) && (r.frontDoor !== 'none' || r.backDoor !== 'none')) problems.push(`Rack «${r.name}»: Ein offenes Rack hat keine Türen`);
+  return problems;
 }
 
 /** Rack im Stockwerk; ohne Lage (x und y null) steht es unter «Noch zu platzieren» */

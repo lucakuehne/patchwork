@@ -16,6 +16,7 @@ import {
   wallPolygons,
   placedRacks,
   rackAirflowDirection,
+  rackDoors,
   rackPolygon,
 } from '../../plans/geometry';
 import type { FloorContent, Layers, OpeningDraft, PlanSelection } from '../../plans/editor';
@@ -133,6 +134,7 @@ const racks = computed(() =>
     }
     const box = bbox(poly);
     return {
+      doors: rackDoors(r),
       id: r.id,
       name: r.name,
       attr: pointsAttr(poly),
@@ -244,6 +246,8 @@ const racks = computed(() =>
     <!-- Racks (Ebene «Bauteile») über den Namen der Flächen: ein Rack in der Mitte eines Raums bleibt sichtbar -->
     <template v-if="layers.structure">
       <g v-for="r in racks" :key="r.id" class="rack" :class="{ selected: isSelected('rack', r.id), flash: flashId === r.id }" :data-rack="r.id">
+        <line v-for="(l, i) in r.doors.leaves" :key="`dl-${i}`" class="rack-door" :x1="l[0][0]" :y1="l[0][1]" :x2="l[1][0]" :y2="l[1][1]" :vector-effect="ve" />
+        <path v-for="(d, i) in r.doors.arcs" :key="`da-${i}`" class="rack-swing" :d="d" :vector-effect="ve" />
         <polygon class="rack-body" :points="r.attr" :vector-effect="ve" />
         <line class="rack-front" :x1="r.front[0][0]" :y1="r.front[0][1]" :x2="r.front[1][0]" :y2="r.front[1][1]" :vector-effect="ve" />
         <template v-if="r.arrow">
@@ -433,6 +437,22 @@ const racks = computed(() =>
   stroke: var(--text-muted);
   stroke-width: 1.2;
 }
+/* Türen des Racks wie Raumtüren: Türblatt und gestrichelter Bogen; nur das Rack selbst ist anklickbar */
+.rack-door {
+  stroke: var(--wall);
+  stroke-width: 1.2;
+  pointer-events: none;
+}
+.rack-swing {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 50%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+}
+.rack.selected .rack-door {
+  stroke: var(--accent);
+}
 /* Name mit einem Rand in der Farbe des Racks, damit er über dem Pfeil lesbar bleibt */
 .rack-name {
   fill: var(--text);
@@ -562,6 +582,15 @@ const racks = computed(() =>
 .print .rack-up circle:not(.dot) {
   stroke: #5d6879;
   stroke-width: 0.02;
+}
+.print .rack-door {
+  stroke: #1c2330;
+  stroke-width: 0.02;
+}
+.print .rack-swing {
+  stroke: #5d6879;
+  stroke-width: 0.015;
+  stroke-dasharray: 0.06 0.04;
 }
 .print .rack-name {
   fill: #1c2330;

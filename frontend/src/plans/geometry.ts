@@ -10,6 +10,8 @@ import type {
   PlanPoint,
   PlanRack,
   PlacedRack,
+  PlanRackDoor,
+  PlanRackHinge,
   PlanRackAirflow,
   PlanRackKind,
   PlanWall,
@@ -91,6 +93,12 @@ export const RACK_AIRFLOW_LABELS: Record<PlanRackAirflow, string> = {
   none: 'Ohne',
 };
 export const RACK_NUMBERING_LABELS: Record<PlanRack['numbering'], string> = { bottom: 'HE 1 unten', top: 'HE 1 oben' };
+/** Türen vorne und hinten (Entscheid vom 04.12.2026) */
+export const RACK_DOOR_LABELS: Record<PlanRackDoor, string> = { none: 'Keine', single: 'Einflüglig', double: 'Zweiflüglig' };
+export const RACK_HINGE_LABELS: Record<PlanRackHinge, string> = { left: 'Anschlag links', right: 'Anschlag rechts' };
+/** Offene Racks haben keine Türen; die Felder dafür sind ausgeblendet */
+export const OPEN_RACK_KINDS: PlanRackKind[] = ['open2', 'open4'];
+export const isOpenRack = (kind: PlanRackKind) => OPEN_RACK_KINDS.includes(kind);
 /** Vorgaben eines neuen Racks (ohne Name und Lage) */
 export const RACK_DEFAULTS = {
   description: '',
@@ -106,6 +114,10 @@ export const RACK_DEFAULTS = {
   weight: null,
   maxWeight: null,
   airflow: 'frontToBack' as PlanRackAirflow,
+  frontDoor: 'none' as PlanRackDoor,
+  frontHinge: 'right' as PlanRackHinge,
+  backDoor: 'none' as PlanRackDoor,
+  backHinge: 'right' as PlanRackHinge,
 } satisfies Omit<PlanRack, 'id' | 'name' | 'x' | 'y' | 'rotation'>;
 
 /** Hat das Rack eine Lage im Plan? Ohne steht es unter «Noch zu platzieren» (Entscheid vom 04.12.2026) */
@@ -391,6 +403,45 @@ export interface SnapTargets {
  * rechts, vorne links (die Vorderseite liegt vor dem Drehen unten) */
 export function rackPolygon(r: Pick<PlacedRack, 'x' | 'y' | 'outerWidth' | 'outerDepth' | 'rotation'>): PlanPoint[] {
   return pillarPolygon({ x: r.x, y: r.y, width: r.outerWidth / 1000, depth: r.outerDepth / 1000, rotation: r.rotation });
+}
+
+/**
+ * Türen eines Racks im Plan: Türblätter (geöffnet, 90° nach aussen) und Bögen wie bei Raumtüren. Ohne Drehung ist vorne
+ * unten (+y); von vorne gesehen ist rechts +x, von hinten gesehen −x. Ein Flügel einer zweiflügligen Tür ist halb so breit.
+ */
+export function rackDoors(
+  r: Pick<PlacedRack, 'x' | 'y' | 'outerWidth' | 'outerDepth' | 'rotation' | 'frontDoor' | 'frontHinge' | 'backDoor' | 'backHinge'>,
+): { leaves: [PlanPoint, PlanPoint][]; arcs: string[] } {
+  const w = r.outerWidth / 1000;
+  const d = r.outerDepth / 1000;
+  const a = (r.rotation * Math.PI) / 180;
+  const world = ([lx, ly]: PlanPoint): PlanPoint => [
+    Number((r.x + lx * Math.cos(a) - ly * Math.sin(a)).toFixed(6)),
+    Number((r.y + lx * Math.sin(a) + ly * Math.cos(a)).toFixed(6)),
+  ];
+  const leaves: [PlanPoint, PlanPoint][] = [];
+  const arcs: string[] = [];
+  /** Flügel mit Angel bei hingeX, geschlossen bis closedX, auf der Seite y (out: Richtung nach aussen) */
+  const leaf = (hingeX: number, closedX: number, y: number, out: number) => {
+    const len = Math.abs(closedX - hingeX);
+    const hinge = world([hingeX, y]);
+    const open = world([hingeX, y + out * len]);
+    const closed = world([closedX, y]);
+    leaves.push([hinge, open]);
+    // Bogen vom offenen zum geschlossenen Ende; Drehsinn aus dem Kreuzprodukt (SVG: y nach unten)
+    const cross = (open[0] - hinge[0]) * (closed[1] - hinge[1]) - (open[1] - hinge[1]) * (closed[0] - hinge[0]);
+    arcs.push(`M ${open[0]} ${open[1]} A ${len} ${len} 0 0 ${cross > 0 ? 1 : 0} ${closed[0]} ${closed[1]}`);
+  };
+  const side = (door: PlanRackDoor, hinge: PlanRackHinge, y: number, out: number, rightX: number) => {
+    if (door === 'single') leaf(hinge === 'right' ? rightX : -rightX, hinge === 'right' ? -rightX : rightX, y, out);
+    if (door === 'double') {
+      leaf(rightX, 0, y, out);
+      leaf(-rightX, 0, y, out);
+    }
+  };
+  side(r.frontDoor, r.frontHinge, d / 2, 1, w / 2);
+  side(r.backDoor, r.backHinge, -d / 2, -1, -w / 2);
+  return { leaves, arcs };
 }
 
 /** Richtung des Luftstroms im Plan (Einheitsvektor), null bei «unten → oben» und «ohne» */

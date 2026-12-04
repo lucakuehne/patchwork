@@ -132,6 +132,13 @@ describe('Inhalt eines Stockwerks', () => {
       null,
       0,
     ]);
+    // Türen: Vorgabe keine; einflüglig mit Anschlag, zweiflüglig; offene Racks ohne Türen
+    expect([parsed.frontDoor, parsed.frontHinge, parsed.backDoor, parsed.backHinge]).toEqual(['none', 'right', 'none', 'right']);
+    expect(floorContentSchema.parse(content({ racks: [rack({ frontDoor: 'single', frontHinge: 'left', backDoor: 'double' })] })).racks[0]).toMatchObject({ frontDoor: 'single', frontHinge: 'left', backDoor: 'double' });
+    expect(message({ racks: [rack({ frontDoor: 'drei' })] })).toBeDefined();
+    expect(message({ racks: [rack({ frontHinge: 'oben' })] })).toBeDefined();
+    expect(message({ racks: [rack({ kind: 'open4', backDoor: 'double' })] })).toBe('Rack «Rack 1»: Ein offenes Rack hat keine Türen');
+    expect(floorContentSchema.safeParse(content({ racks: [rack({ kind: 'open2' })] })).success).toBe(true);
     expect(message({ racks: [rack(), rack({ name: 'RACK 1' })] })).toBe('Diese Racks gibt es im Stockwerk doppelt: «Rack 1»');
     expect(message({ racks: [rack({ innerWidth: 700, innerDepth: 900 })] })).toBe('Rack «Rack 1»: Breite innen grösser als aussen');
     expect(message({ racks: [rack({ units: 61 })] })).toBe('Höheneinheiten: höchstens 60');

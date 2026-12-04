@@ -74,6 +74,14 @@ export type RackKind = (typeof RACK_KINDS)[number];
 export const RACK_NUMBERINGS = ['bottom', 'top'] as const;
 export const RACK_AIRFLOWS = ['frontToBack', 'backToFront', 'leftToRight', 'rightToLeft', 'bottomToTop', 'none'] as const;
 export type RackAirflow = (typeof RACK_AIRFLOWS)[number];
+/** Türen eines Racks vorne und hinten (Entscheid vom 04.12.2026): keine, einflüglig (mit Anschlag) oder zweiflüglig */
+export const RACK_DOORS = ['none', 'single', 'double'] as const;
+export type RackDoor = (typeof RACK_DOORS)[number];
+/** Anschlag einer einflügligen Tür, gesehen von vorne vor dieser Seite des Racks */
+export const RACK_HINGES = ['left', 'right'] as const;
+export type RackHinge = (typeof RACK_HINGES)[number];
+/** Offene Racks haben keine Türen */
+export const OPEN_RACK_KINDS: readonly RackKind[] = ['open2', 'open4'];
 /** Rack im Plan: Mitte in Metern, Drehung in Grad; Masse in mm, Gewichte in kg (freiwillig null) */
 export interface PlanRack {
   id: string;
@@ -91,6 +99,10 @@ export interface PlanRack {
   weight: number | null;
   maxWeight: number | null;
   airflow: RackAirflow;
+  frontDoor: RackDoor;
+  frontHinge: RackHinge;
+  backDoor: RackDoor;
+  backHinge: RackHinge;
   /** Lage in Metern; null: noch zu platzieren */
   x: number | null;
   y: number | null;

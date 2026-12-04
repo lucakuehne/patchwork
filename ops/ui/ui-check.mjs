@@ -2389,6 +2389,17 @@ await step('plaene', async () => {
   await page.locator('#plan-rack-kind').selectOption('network');
   await page.locator('#plan-rack-units').fill('24');
   await page.locator('#plan-rack-airflow').selectOption('leftToRight');
+  // Türen: bei offenen Racks ausgeblendet; vorne einflüglig mit Anschlag links, hinten zweiflüglig
+  await page.locator('#plan-rack-kind').selectOption('open4');
+  if (await page.locator('#plan-rack-front-door').count()) throw new Error('Türen bei offenem Rack sichtbar');
+  await page.locator('#plan-rack-kind').selectOption('network');
+  if ((await page.locator('#plan-rack-front-door').inputValue()) !== 'none') throw new Error('Tür vorne nicht «Keine»');
+  await page.locator('#plan-rack-front-door').selectOption('single');
+  await page.getByLabel('Anschlag der Tür vorne').selectOption('left');
+  await page.locator('#plan-rack-back-door').selectOption('double');
+  if ((await page.locator('.stage g.rack.selected .rack-door').count()) !== 3 || (await page.locator('.stage g.rack.selected .rack-swing').count()) !== 3) {
+    throw new Error('Türen des Racks nicht gezeichnet');
+  }
   await page.locator('[data-field="plan-rack-inner-width"]').fill('700');
   await page.locator('.details .error-text', { hasText: 'Breite innen grösser als aussen' }).waitFor();
   await page.locator('[data-field="plan-rack-inner-width"]').fill('');
@@ -2507,7 +2518,7 @@ await step('plaene', async () => {
   await page.locator('.stage g.rack').click();
   await page.locator('.details h2', { hasText: 'Core' }).waitFor();
   const rackFacts = await page.locator('.details .facts').innerText();
-  for (const text of ['Sitzungszimmer Pilatus', 'Netzwerkschrank', '24 HE', 'HE 1 unten', '600 × 1000 × 2000 mm', 'Links → rechts']) {
+  for (const text of ['Sitzungszimmer Pilatus', 'Netzwerkschrank', '24 HE', 'HE 1 unten', '600 × 1000 × 2000 mm', 'Links → rechts', 'einflüglig, Anschlag links', 'zweiflüglig']) {
     if (!rackFacts.includes(text)) throw new Error(`Angaben des Racks ohne «${text}»: ${rackFacts}`);
   }
   if (!(await page.getByRole('link', { name: 'In der Liste der Racks' }).count())) throw new Error('Verweis auf die Liste der Racks fehlt');
@@ -2735,7 +2746,8 @@ await step('racks', async () => {
   await page.locator('.details h2', { hasText: 'Rack' }).waitFor();
   if ((await placedCount()) !== racksBefore + 1) throw new Error('Rack aus der Liste nicht platziert');
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await toast('Gespeichert');
+  // Fertig gespeichert, wenn wieder «Bearbeiten» da ist (eine ältere Meldung «Gespeichert» kann noch stehen)
+  await page.getByRole('button', { name: 'Bearbeiten' }).waitFor();
   await page.locator('.infra-tab', { hasText: 'Racks' }).click();
   if ((await page.locator('tr[data-rack]', { hasText: 'Server 1' }).innerText()).includes('noch nicht platziert')) throw new Error('Rack in der Liste nicht platziert');
 
@@ -2745,6 +2757,8 @@ await step('racks', async () => {
   await dialog.locator('.confirm', { hasText: 'Rack «Server 1» löschen?' }).waitFor();
   await dialog.locator('.confirm').getByRole('button', { name: 'Löschen' }).click();
   await toast('Rack «Server 1» gelöscht');
+  // Die Liste lädt nach dem Löschen neu
+  await page.locator('tr[data-rack]', { hasText: 'Server 1' }).waitFor({ state: 'detached' });
   if ((await rows.count()) !== 1) throw new Error('Rack nicht gelöscht');
   // «Im Plan zeigen»: der Plan des Stockwerks mit dem gewählten Rack
   await core.click();
@@ -2752,6 +2766,8 @@ await step('racks', async () => {
   await page.waitForURL(/\/infrastructure\/plans\?floor=.+&rack=/);
   await page.locator('.details h2', { hasText: 'Core' }).waitFor();
   if (!(await page.locator('.stage g.rack.selected').count())) throw new Error('Rack im Plan nicht gewählt');
+  // Nah am Rack: Türen vorne (einflüglig) und hinten (zweiflüglig) mit Bögen
+  await shot('142-rack-tueren');
 });
 
 await step('portal', async () => {
