@@ -7,6 +7,9 @@ import PlanCanvas from '../components/plans/PlanCanvas.vue';
 import PlanPdfDialog from '../components/plans/PlanPdfDialog.vue';
 import PlanPrint from '../components/plans/PlanPrint.vue';
 import PlanTree from '../components/plans/PlanTree.vue';
+import InfraTabs from '../components/plans/InfraTabs.vue';
+import RackFields from '../components/plans/RackFields.vue';
+import { rackFacts, rackRoom } from '../plans/racks';
 import { usePlanEditor, type PlanSelection, type PlanTool } from '../plans/editor';
 import {
   AREA_KIND_LABELS,
@@ -14,13 +17,16 @@ import {
   AREA_KINDS,
   ALONG_SIDE_LABELS,
   OPENING_LABELS,
+  RACK_KIND_LABELS,
   areaTitle,
   doubleLeaves,
   bbox,
   dist,
   duplicateNames,
   formatNumber,
+  isPlaced,
   isRect,
+  placedRacks,
   openingFrame,
   polygonArea,
   wallLength,
@@ -31,9 +37,10 @@ import { useToast } from '../stores/toast';
 import type { PlanFloor, PlanOpeningKind, PlanSearchHit, PlanTreeSite } from '../types';
 
 /**
- * Pläne (Entscheide vom 20.11.2026): Standorte, Gebäude und Stockwerke; je Stockwerk Umriss, Flächen (Räume, Gänge,
- * Treppenhäuser …), Bauteile (Wände, Säulen, Türen, Fenster) und Beschriftungen, massstabsgetreu. Ansehen mit dem Recht
- * «Pläne ansehen», ändern mit «Pläne bearbeiten». Adresse: /plans?floor=<id>&area=<id>
+ * Pläne (Entscheide vom 20.11.2026, Infrastruktur seit 04.12.2026): Standorte, Gebäude, Stockwerke und Räume; je
+ * Stockwerk Umriss, Flächen (Räume, Gänge, Treppenhäuser …), Bauteile (Wände, Säulen, Türen, Racks) und Beschriftungen,
+ * massstabsgetreu. Ansehen mit dem Recht «Infrastruktur ansehen», ändern mit «Infrastruktur bearbeiten».
+ * Adresse: /infrastructure/plans?floor=<id>&area=<id> bzw. &rack=<id>
  */
 const session = useSession();
 const toast = useToast();
@@ -58,7 +65,7 @@ async function loadTree() {
 const firstFloorId = () => tree.value.flatMap((s) => s.buildings.flatMap((b) => b.floors))[0]?.id ?? null;
 const floorExists = (id: string) => tree.value.some((s) => s.buildings.some((b) => b.floors.some((f) => f.id === id)));
 
-async function openFloor(id: string | null, areaId?: string) {
+async function openFloor(id: string | null, areaId?: string, rackId?: string) {
   if (!id) {
     state.floor = null;
     editor.discard();
@@ -67,13 +74,22 @@ async function openFloor(id: string | null, areaId?: string) {
   }
   try {
     editor.show(await api.get<PlanFloor>(`/plans/floors/${id}`));
-    if (route.query.floor !== id || route.query.room || (route.query.area && route.query.area !== areaId)) {
-      void router.replace({ query: { floor: id, ...(areaId ? { area: areaId } : {}) } });
+    if (
+      route.query.floor !== id ||
+      route.query.room ||
+      (route.query.area && route.query.area !== areaId) ||
+      (route.query.rack && route.query.rack !== rackId)
+    ) {
+      void router.replace({ query: { floor: id, ...(areaId ? { area: areaId } : {}), ...(rackId ? { rack: rackId } : {}) } });
     }
     if (areaId) {
       await nextTick();
       canvas.value?.focusArea(areaId);
       editor.select('area', areaId);
+    } else if (rackId && editor.content.value?.racks.some((r) => r.id === rackId)) {
+      await nextTick();
+      canvas.value?.focusRack(rackId);
+      editor.select('rack', rackId);
     }
   } catch (err) {
     toast.error(err);
@@ -86,7 +102,8 @@ onMounted(async () => {
     const wanted = typeof route.query.floor === 'string' && floorExists(route.query.floor) ? route.query.floor : firstFloorId();
     // Frühere Adressen nannten die Fläche «room»
     const area = route.query.area ?? route.query.room;
-    await openFloor(wanted, typeof area === 'string' ? area : undefined);
+    const rack = route.query.rack;
+    await openFloor(wanted, typeof area === 'string' ? area : undefined, typeof rack === 'string' ? rack : undefined);
   } catch (err) {
     loadError.value = errorMessage(err);
   } finally {
@@ -127,6 +144,16 @@ async function selectFloor(id: string) {
   if (id === floor.value?.id) return;
   if (await askLeave()) await openFloor(id);
 }
+/** Raum im Baum: Stockwerk öffnen, auf den Raum zoomen und ihn wählen */
+async function selectRoom(floorId: string, roomId: string) {
+  if (floorId !== floor.value?.id) {
+    if (await askLeave()) await openFloor(floorId, roomId);
+    return;
+  }
+  canvas.value?.focusArea(roomId);
+  editor.select('area', roomId);
+}
+const selectedRoomId = computed(() => (state.selection?.kind === 'area' ? (state.selection.id ?? null) : null));
 async function treeChanged(change: { open?: string; removed?: string[] }) {
   await loadTree();
   const current = floor.value?.id ?? null;
@@ -194,35 +221,35 @@ const TOOL_LABELS: Record<PlanTool, string> = {
   wall: 'Wand',
   pillar: 'Säule',
   door: 'Tür',
-  window: 'Fenster',
+  rack: 'Rack',
   label: 'Beschriftung',
   measure: 'Messen',
   scale: 'Massstab setzen',
 };
 const tools = computed<PlanTool[]>(() =>
-  editing.value ? ['select', 'outline', 'area', 'wall', 'pillar', 'door', 'window', 'label', 'measure'] : ['select', 'measure'],
+  editing.value ? ['select', 'outline', 'area', 'wall', 'pillar', 'door', 'rack', 'label', 'measure'] : ['select', 'measure'],
 );
 /** Warum ein Werkzeug (noch) nicht geht */
 function toolBlocked(t: PlanTool): string | null {
   const c = content.value;
   if (!c || !editing.value) return null;
-  if (['wall', 'pillar', 'label', 'door', 'window'].includes(t) && !c.outline) return 'Zuerst den Umriss oder eine Fläche zeichnen';
-  if ((t === 'door' || t === 'window') && !c.walls.length) return 'Zuerst eine Wand zeichnen';
+  if (['wall', 'pillar', 'label', 'door', 'rack'].includes(t) && !c.outline) return 'Zuerst den Umriss oder eine Fläche zeichnen';
+  if (t === 'door' && !c.walls.length) return 'Zuerst eine Wand zeichnen';
   return null;
 }
 const shapeWord = computed(() => (state.options.shape === 'rect' ? 'rect' : 'poly'));
 const HINTS: Record<'view' | 'edit', Partial<Record<PlanTool, string>>> = {
   view: {
-    select: 'Fläche anklicken für ihre Angaben. Ziehen verschiebt den Plan, das Mausrad vergrössert.',
+    select: 'Fläche oder Rack anklicken für die Angaben. Ziehen verschiebt den Plan, das Mausrad vergrössert.',
     measure: 'Messen: Anfang und Ende einer Strecke anklicken. Ein weiterer Klick beginnt neu, Esc löscht.',
   },
   edit: {
     select:
-      'Anklicken wählt aus, Shift+Klick wählt mehrere Wände. Flächen, Wände, Säulen, Türen und Beschriftungen lassen sich ziehen. Bei der gewählten Form: Ecken ziehen, Punkt in der Kantenmitte ziehen fügt eine Ecke ein, Doppelklick entfernt sie. Entf löscht.',
+      'Anklicken wählt aus, Shift+Klick wählt mehrere Wände. Flächen, Wände, Säulen, Türen, Racks und Beschriftungen lassen sich ziehen. Bei der gewählten Form: Ecken ziehen, Punkt in der Kantenmitte ziehen fügt eine Ecke ein, Doppelklick entfernt sie. Entf löscht.',
     wall: 'Wand: Anfang anklicken, dann jeden weiteren Punkt; jedes gerade Stück wird eine eigene Wand. Doppelklick, Eingabetaste oder Esc beendet, Klick auf den ersten Punkt schliesst. Rücktaste nimmt die letzte Wand zurück.',
     pillar: 'Säule: an die Stelle klicken; sie dockt an Wände, Kanten und andere Säulen an (mit Alt frei). Form und Grösse oben, danach rechts änderbar.',
     door: 'Tür: auf eine Wand klicken. Anschlag und Aufschlag stellst du danach rechts ein.',
-    window: 'Fenster: auf eine Wand klicken.',
+    rack: 'Rack: an die Stelle klicken; es dockt an Wände, Kanten und Säulen an (mit Alt frei). Die dicke Linie ist die Vorderseite. Angaben und Drehung danach rechts.',
     label: 'Beschriftung: an die Stelle klicken, z.B. für Notausgang oder Haupteingang.',
     measure: 'Messen: Anfang und Ende einer Strecke anklicken.',
     scale: 'Massstab setzen: Anfang und Ende einer Strecke anklicken, deren Länge du kennst (z.B. eine Aussenwand), dann die echte Länge eingeben.',
@@ -233,6 +260,9 @@ const DRAW_HINTS = {
   poly: 'Ecken nacheinander anklicken, zum Abschliessen die erste Ecke anklicken oder doppelklicken. Rücktaste nimmt die letzte Ecke weg.',
 };
 const hint = computed(() => {
+  if (editing.value && state.tool === 'rack' && editor.placingRack.value) {
+    return `Rack «${editor.placingRack.value.name}» platzieren: an die Stelle klicken; es dockt an Wände, Kanten und Säulen an (mit Alt frei). Esc bricht ab, es bleibt dann unter «Noch zu platzieren».`;
+  }
   if (editing.value && state.tool === 'outline') return `Umriss: ${DRAW_HINTS[shapeWord.value]} Er umschliesst danach alles im Stockwerk.`;
   if (editing.value && state.tool === 'area') {
     return `Fläche: ${DRAW_HINTS[shapeWord.value]} ${content.value?.outline ? 'Geht sie über den Umriss hinaus, wächst er mit.' : 'Die erste Fläche wird zum Umriss.'}`;
@@ -266,8 +296,7 @@ function cmField(get: () => number | undefined, set: (meters: number) => void, m
 const wallCm = cmField(() => state.options.wallThickness, (m) => (state.options.wallThickness = m), 2, 200);
 const pillarCm = cmField(() => state.options.pillarSize, (m) => (state.options.pillarSize = m), 5, 500);
 const doorWidthCm = cmField(() => state.options.widths[state.options.doorKind], (m) => (state.options.widths[state.options.doorKind] = m), 20, 1000);
-const windowWidthCm = cmField(() => state.options.widths.window, (m) => (state.options.widths.window = m), 20, 1000);
-const DOOR_KINDS: { value: Exclude<PlanOpeningKind, 'window'>; label: string }[] = [
+const DOOR_KINDS: { value: PlanOpeningKind; label: string }[] = [
   { value: 'door', label: 'Tür' },
   { value: 'double', label: 'Zweiflüglig' },
   { value: 'opening', label: 'Öffnung' },
@@ -279,7 +308,9 @@ function stillThere(sel: PlanSelection | null): boolean {
   if (!sel || !c) return false;
   if (sel.kind === 'outline') return !!c.outline;
   if (sel.kind === 'walls') return !!sel.ids?.every((id) => c.walls.some((w) => w.id === id));
-  return ({ area: c.areas, wall: c.walls, pillar: c.pillars, opening: c.openings, label: c.labels }[sel.kind] as { id: string }[]).some((x) => x.id === sel.id);
+  return ({ area: c.areas, wall: c.walls, pillar: c.pillars, opening: c.openings, rack: c.racks, label: c.labels }[sel.kind] as { id: string }[]).some(
+    (x) => x.id === sel.id,
+  );
 }
 async function saveFloor(): Promise<boolean> {
   const id = floor.value?.id;
@@ -392,13 +423,12 @@ const structureSummary = computed(() => {
   if (!c) return '';
   const doors = c.openings.filter((o) => o.kind === 'door' || o.kind === 'double').length;
   const gaps = c.openings.filter((o) => o.kind === 'opening').length;
-  const windows = c.openings.filter((o) => o.kind === 'window').length;
   const parts = [
     c.walls.length ? plural(c.walls.length, 'Wand', 'Wände') : '',
     c.pillars.length ? plural(c.pillars.length, 'Säule', 'Säulen') : '',
     doors ? plural(doors, 'Tür', 'Türen') : '',
     gaps ? plural(gaps, 'Öffnung', 'Öffnungen') : '',
-    windows ? plural(windows, 'Fenster', 'Fenster') : '',
+    placedRacks(c.racks).length ? plural(placedRacks(c.racks).length, 'Rack', 'Racks') : '',
   ].filter(Boolean);
   return parts.join(', ') || 'keine';
 });
@@ -406,21 +436,24 @@ function pickArea(id: string) {
   editor.select('area', id);
   canvas.value?.focusArea(id);
 }
-async function focusName() {
+async function focusName(id = 'plan-area-name') {
   await nextTick();
-  const input = document.getElementById('plan-area-name') as HTMLInputElement | null;
+  // Erst nach dem Klick in die Zeichenfläche: dessen Mausdruck nähme den Fokus sonst wieder weg (neues Rack)
+  await new Promise((resolve) => window.setTimeout(resolve));
+  const input = document.getElementById(id) as HTMLInputElement | null;
   input?.focus();
   input?.select();
 }
-// Neu gezeichnete Fläche: gleich den Namen eintippen
+// Neu gezeichnete Fläche bzw. neues Rack: gleich den Namen eintippen
 watch(
   () => state.selection?.id,
   () => {
     if (editing.value && area.value && !area.value.name) void focusName();
+    if (editing.value && rack.value && !rack.value.name) void focusName('plan-rack-name');
   },
 );
 
-/* Wand, Säule, Tür und Fenster */
+/* Wand, Säule, Tür und Rack */
 const wall = computed(() => editor.selectedWall.value);
 // Die zuletzt gewählte Dicke gilt für die nächste Wand
 const wallThicknessCm = cmField(() => wall.value?.thickness, (m) => wall.value && editor.setWallThickness([wall.value], m), 2, 200);
@@ -550,6 +583,29 @@ function onDetailsFocus(e: FocusEvent, on: boolean) {
 
 const label = computed(() => editor.selectedLabel.value);
 
+/* Rack (Entscheid vom 04.12.2026): Angaben wie in der Liste, dazu die Drehung; der Raum ist der, in dem seine Mitte liegt */
+const rack = computed(() => editor.selectedRack.value);
+const rackRoomName = computed(() => (rack.value && content.value ? (rackRoom(rack.value, content.value.areas)?.name ?? null) : null));
+const rackNameTaken = computed(() => {
+  const r = rack.value;
+  const name = r?.name.trim().toLowerCase();
+  return !!name && (content.value?.racks ?? []).some((x) => x.id !== r!.id && x.name.trim().toLowerCase() === name);
+});
+const rackRotation = computed({
+  get: () => rack.value?.rotation ?? 0,
+  set: (v: number | string) => {
+    const n = Number(v);
+    if (rack.value && v !== '' && Number.isFinite(n)) rack.value.rotation = ((Math.round(n) % 360) + 360) % 360;
+  },
+});
+function rotateRack() {
+  if (rack.value) rack.value.rotation = (rack.value.rotation + 90) % 360;
+}
+const rackPlaced = computed(() => !!rack.value && isPlaced(rack.value));
+/** Ort des Racks in den Angaben: Raum, «keiner» oder noch nicht platziert */
+const rackPlace = computed(() => (!rackPlaced.value ? 'noch nicht platziert' : (rackRoomName.value ?? 'keiner')));
+const unplaced = computed(() => editor.unplacedRacks.value);
+
 function print() {
   window.print();
 }
@@ -557,10 +613,9 @@ function print() {
 
 <template>
   <div class="page stack plans-page">
-    <div class="page-head">
-      <h1>Pläne</h1>
+    <InfraTabs active="plans" class="page-head">
       <span v-if="path" class="muted crumbs">{{ path }}</span>
-    </div>
+    </InfraTabs>
     <div v-if="loadError" class="error-box">{{ loadError }}</div>
 
     <div v-else class="plans">
@@ -578,7 +633,16 @@ function print() {
             <span v-if="!hits.length" class="hint">Nichts gefunden.</span>
           </div>
         </div>
-        <PlanTree v-if="!loading" :tree="tree" :selected-floor-id="floor?.id ?? null" :can-edit="canEdit" @select="selectFloor" @changed="treeChanged" />
+        <PlanTree
+          v-if="!loading"
+          :tree="tree"
+          :selected-floor-id="floor?.id ?? null"
+          :selected-room-id="selectedRoomId"
+          :can-edit="canEdit"
+          @select="selectFloor"
+          @select-room="selectRoom"
+          @changed="treeChanged"
+        />
       </aside>
 
       <section class="card canvas-card" aria-label="Plan des Stockwerks">
@@ -675,9 +739,6 @@ function print() {
                 Breite <input v-model.number="doorWidthCm" class="input input-sm num" type="number" min="20" max="1000" aria-label="Breite der Tür in cm" /> cm
               </label>
             </template>
-            <label v-else-if="state.tool === 'window'" class="opt">
-              Breite <input v-model.number="windowWidthCm" class="input input-sm num" type="number" min="20" max="1000" aria-label="Breite des Fensters in cm" /> cm
-            </label>
             <span class="spacer" />
             <label class="btn btn-sm" :class="{ disabled: converting }" for="plan-file" title="Bild (PNG, JPEG, WebP) oder PDF; bei mehreren Seiten wählst du die Seite">
               {{ converting ? 'Plan wird gelesen …' : content.plan ? 'Plan ersetzen …' : 'Plan hochladen …' }}
@@ -828,11 +889,11 @@ function print() {
           <dl class="facts">
             <dt>Länge</dt>
             <dd>{{ formatNumber(wallLength(wall), 2) }} m</dd>
-            <dt>Türen, Fenster</dt>
+            <dt>Türen</dt>
             <dd>{{ wallOpenings }}</dd>
           </dl>
           <span class="hint">
-            Enden ziehen: angrenzende Wände gehen mit. Türen und Fenster wandern mit der Wand. Shift+Klick wählt weitere Wände, um die Dicke für alle
+            Enden ziehen: angrenzende Wände gehen mit. Türen wandern mit der Wand. Shift+Klick wählt weitere Wände, um die Dicke für alle
             zu ändern.
           </span>
           <div><button class="btn btn-sm btn-danger" type="button" @click="editor.deleteSelected()">Wand löschen</button></div>
@@ -880,7 +941,52 @@ function print() {
           <div><button class="btn btn-sm btn-danger" type="button" @click="editor.deleteSelected()">Säule löschen</button></div>
         </template>
 
-        <!-- Tür, Öffnung, Fenster -->
+        <!-- Rack -->
+        <template v-else-if="rack">
+          <template v-if="editing">
+            <h2>Rack</h2>
+            <RackFields :rack="rack" id-prefix="plan-rack" :name-taken="rackNameTaken" />
+            <div class="field">
+              <label for="plan-rack-rotation">Drehung in Grad</label>
+              <div class="row">
+                <input id="plan-rack-rotation" v-model.number="rackRotation" class="input" type="number" min="0" max="359" step="5" />
+                <button class="btn btn-sm" type="button" @click="rotateRack">90° drehen</button>
+              </div>
+              <span class="hint">Die dicke Linie ist die Vorderseite, der Pfeil zeigt den Luftstrom.</span>
+            </div>
+            <dl class="facts">
+              <dt>Raum</dt>
+              <dd>{{ rackPlace }}</dd>
+            </dl>
+            <div v-if="!rackPlaced" class="placing">
+              <span class="hint">Das Rack steht noch unter «Noch zu platzieren».</span>
+              <button class="btn btn-sm btn-primary" type="button" :disabled="!content.outline" :title="content.outline ? undefined : 'Zuerst den Umriss zeichnen'" @click="editor.startPlacing(rack.id)">
+                Platzieren
+              </button>
+            </div>
+            <div class="row">
+              <button v-if="rackPlaced" class="btn btn-sm" type="button" @click="editor.unplaceRack()">Aus dem Plan nehmen</button>
+              <button class="btn btn-sm btn-danger" type="button" @click="editor.deleteSelected()">Rack löschen</button>
+            </div>
+          </template>
+          <template v-else>
+            <h2>{{ rack.name }}</h2>
+            <span class="muted small">Rack · {{ floor.site.name }} · {{ floor.building.name }} · {{ floor.name }}</span>
+            <span v-if="rack.description">{{ rack.description }}</span>
+            <dl class="facts">
+              <dt>Raum</dt>
+              <dd>{{ rackPlace }}</dd>
+              <template v-for="f in rackFacts(rack)" :key="f.label">
+                <dt>{{ f.label }}</dt>
+                <dd>{{ f.value }}</dd>
+              </template>
+            </dl>
+            <div><RouterLink class="link-btn" :to="{ path: '/infrastructure/racks', query: { rack: rack.id } }">In der Liste der Racks</RouterLink></div>
+          </template>
+          <div><button class="link-btn" type="button" @click="editor.select(null)">← Zum Stockwerk</button></div>
+        </template>
+
+        <!-- Tür, Öffnung -->
         <template v-else-if="opening && editing">
           <h2>{{ OPENING_LABELS[opening.kind] }}</h2>
           <div class="field">
@@ -946,6 +1052,29 @@ function print() {
             <dt>Plan</dt>
             <dd>{{ content.plan ? (content.plan.calibrated ? 'mit gesetztem Massstab' : 'Massstab noch nicht gesetzt') : 'ohne Vorlage gezeichnet' }}</dd>
           </dl>
+          <template v-if="unplaced.length">
+            <hr class="sep" />
+            <div class="unplaced">
+              <h3>Noch zu platzieren</h3>
+              <div v-for="r in unplaced" :key="r.id" class="unplaced-row" :data-unplaced="r.id">
+                <button class="unplaced-name" type="button" @click="editor.select('rack', r.id)">
+                  <span :class="{ unnamed: !r.name.trim() }">{{ r.name.trim() || 'Rack ohne Namen' }}</span>
+                  <span class="kind">{{ RACK_KIND_LABELS[r.kind] }} · {{ r.units }} HE</span>
+                </button>
+                <button
+                  v-if="editing"
+                  class="btn btn-sm"
+                  type="button"
+                  :disabled="!content.outline"
+                  :title="content.outline ? undefined : 'Zuerst den Umriss zeichnen'"
+                  @click="editor.startPlacing(r.id)"
+                >
+                  Platzieren
+                </button>
+              </div>
+              <span v-if="!editing && canEdit" class="hint">Platzieren geht beim Bearbeiten.</span>
+            </div>
+          </template>
           <hr class="sep" />
           <div class="area-list">
             <button v-for="a in sortedAreas" :key="a.id" type="button" @click="pickArea(a.id)">
@@ -1271,6 +1400,52 @@ function print() {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.placing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.unplaced {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.unplaced h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warning);
+}
+.unplaced-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.unplaced-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+}
+.unplaced-name:hover {
+  background: var(--surface-hover);
+}
+.unplaced-name .kind {
+  margin-left: 0;
+}
+.unplaced .unnamed {
+  color: var(--text-muted);
+  font-style: italic;
 }
 .confirm {
   background: var(--danger-soft);

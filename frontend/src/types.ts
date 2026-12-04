@@ -1091,10 +1091,16 @@ export interface HelpSpotCopy {
 /* ---------- Pläne (Entscheid vom 20.11.2026), Masse in Metern, Ursprung oben links ---------- */
 export type PlanPoint = [number, number];
 
+/** Raum unter einem Stockwerk im Baum (Entscheid vom 04.12.2026) */
+export interface PlanTreeRoom {
+  id: string;
+  name: string;
+}
 export interface PlanTreeFloor {
   id: string;
   name: string;
   roomCount: number;
+  rooms: PlanTreeRoom[];
 }
 export interface PlanTreeBuilding {
   id: string;
@@ -1137,7 +1143,43 @@ export interface PlanPillar {
   depth: number;
   rotation: number;
 }
-export type PlanOpeningKind = 'door' | 'double' | 'opening' | 'window';
+/** Türen und Öffnungen; Fenster gibt es seit 04.12.2026 nicht mehr */
+export type PlanOpeningKind = 'door' | 'double' | 'opening';
+/** Racks (Entscheid vom 04.12.2026) */
+export type PlanRackKind = 'server' | 'network' | 'wall' | 'open2' | 'open4' | 'other';
+export type PlanRackAirflow = 'frontToBack' | 'backToFront' | 'leftToRight' | 'rightToLeft' | 'bottomToTop' | 'none';
+/** Rack: Mitte in Metern (ohne Lage noch zu platzieren), Drehung in Grad (Vorderseite vor dem Drehen unten); Masse in mm, Gewichte in kg */
+export interface PlanRack {
+  id: string;
+  name: string;
+  description: string;
+  kind: PlanRackKind;
+  units: number;
+  numbering: 'bottom' | 'top';
+  outerWidth: number;
+  outerDepth: number;
+  outerHeight: number;
+  innerWidth: number | null;
+  innerDepth: number | null;
+  innerHeight: number | null;
+  weight: number | null;
+  maxWeight: number | null;
+  airflow: PlanRackAirflow;
+  /** Lage in Metern; null: noch zu platzieren (Entscheid vom 04.12.2026) */
+  x: number | null;
+  y: number | null;
+  rotation: number;
+}
+/** Rack mit Lage im Plan */
+export type PlacedRack = PlanRack & { x: number; y: number };
+/** Rack in der Liste, mit Standort, Gebäude, Stockwerk und Raum (der Raum, in dem seine Mitte liegt) */
+export interface PlanRackListItem extends PlanRack {
+  floorId: string;
+  floor: string;
+  building: string;
+  site: string;
+  room: string | null;
+}
 /** Tür oder Fenster in einer Wand: Mitte «offset» Meter nach dem Anfang a der Wand */
 export interface PlanOpening {
   id: string;
@@ -1177,6 +1219,7 @@ export interface PlanFloor {
   walls: PlanWall[];
   pillars: PlanPillar[];
   openings: PlanOpening[];
+  racks: PlanRack[];
   labels: PlanLabel[];
   plan: PlanBackground | null;
   /** Sichtbare Ebenen, gespeichert für alle (Entscheid vom 25.11.2026) */

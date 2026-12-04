@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PlanDrawing from './PlanDrawing.vue';
 import {
   FREE_STEP,
+  RACK_DEFAULTS,
+  rackPolygon,
+  isPlaced,
   VERTEX_SNAP,
   angleSnap,
   bbox,
@@ -37,7 +40,7 @@ import type { PlanPoint, PlanWall } from '../../types';
 /**
  * Zeichenfläche eines Stockwerks (Pläne, Entscheide vom 20.11.2026). Ansehen: Ziehen verschiebt, Mausrad vergrössert,
  * Klick auf eine Fläche wählt sie. Bearbeiten: Umriss, Flächen (Rechteck oder Vieleck), Wände (gerade Stücke, Klick für
- * Klick), Säulen, Türen, Fenster und Beschriftungen; Ecken ziehen, in der Mitte einer Kante eine Ecke einfügen,
+ * Klick), Säulen, Türen, Racks und Beschriftungen; Ecken ziehen, in der Mitte einer Kante eine Ecke einfügen,
  * Doppelklick auf eine Ecke entfernt sie; Shift+Klick wählt mehrere Wände. Raster 5 cm, nah herangezoomt 1 cm; Ecken
  * und Kanten rasten ein, Säulen und Flächen docken an Wandseiten und Kanten an; mit Alt frei (Entscheid vom 24.11.2026).
  */
@@ -74,7 +77,19 @@ function focusArea(id: string) {
     if (state.flashId === id) state.flashId = null;
   }, 2600);
 }
-defineExpose({ fit, focusArea });
+/** Auf ein Rack zoomen und es kurz hervorheben (aus der Liste der Racks) */
+function focusRack(id: string) {
+  const rack = content.value?.racks.find((r) => r.id === id);
+  if (!rack || !isPlaced(rack)) return;
+  // Näher als bei einer Fläche: ein Rack ist klein, die Umgebung bleibt sichtbar
+  const b = bbox(rackPolygon(rack));
+  fit({ x: b.x - 1.5, y: b.y - 1.5, w: b.w + 3, h: b.h + 3 });
+  state.flashId = id;
+  window.setTimeout(() => {
+    if (state.flashId === id) state.flashId = null;
+  }, 2600);
+}
+defineExpose({ fit, focusArea, focusRack });
 
 function zoom(factor: number, center?: PlanPoint) {
   const v = view.value;
@@ -285,6 +300,18 @@ const lines = computed(() =>
 );
 /** Säule unter dem Zeiger, schon angedockt (state.cursor ist beim Werkzeug «Säule» die angedockte Mitte) */
 const pillarGhost = computed(() => (state.tool === 'pillar' && state.cursor ? { x: state.cursor[0], y: state.cursor[1] } : null));
+/** Rack unter dem Zeiger beim Werkzeug «Rack», schon angedockt (Vorgabe 600 × 1000 mm) */
+const NEW_RACK = { shape: 'rect' as const, width: RACK_DEFAULTS.outerWidth / 1000, depth: RACK_DEFAULTS.outerDepth / 1000, rotation: 0 };
+/** Rack als Rechteck zum Andocken: Aussenmass in Metern, gedreht */
+const rackShape = (r: { outerWidth: number; outerDepth: number; rotation: number }) => ({
+  shape: 'rect' as const,
+  width: r.outerWidth / 1000,
+  depth: r.outerDepth / 1000,
+  rotation: r.rotation,
+});
+/** Form unter dem Zeiger: das Rack aus «Noch zu platzieren» oder ein neues */
+const ghostShape = computed(() => (editor.placingRack.value ? rackShape(editor.placingRack.value) : NEW_RACK));
+const rackGhost = computed(() => (state.tool === 'rack' && state.cursor ? { x: state.cursor[0], y: state.cursor[1], ...ghostShape.value } : null));
 
 /* Massstabsleiste */
 const scalebar = computed(() => {
@@ -297,12 +324,12 @@ type WallsSnapshot = ReturnType<PlanEditor['wallsSnapshot']>;
 /** Wandenden, die beim Ziehen mitgehen: die gezogene Wand und die angrenzenden Wände mit ihrem Ende dort */
 type EndRef = { id: string; end: 'a' | 'b' };
 type Drag =
-  | { kind: 'pan'; start: [number, number]; view: Box; moved: boolean; areaId: string | null }
+  | { kind: 'pan'; start: [number, number]; view: Box; moved: boolean; areaId: string | null; rackId: string | null }
   | { kind: 'vertex'; shape: 'outline' | 'area'; id: string; index: number; before: PlanPoint[] }
   | { kind: 'move'; id: string; start: PlanPoint; before: PlanPoint[] }
   | { kind: 'wallEnd'; ends: EndRef[]; snapshot: WallsSnapshot }
   | { kind: 'wallMove'; id: string; start: PlanPoint; atA: EndRef[]; atB: EndRef[]; snapshot: WallsSnapshot }
-  | { kind: 'point'; what: 'pillar' | 'label'; id: string; start: PlanPoint; before: PlanPoint }
+  | { kind: 'point'; what: 'pillar' | 'rack' | 'label'; id: string; start: PlanPoint; before: PlanPoint }
   | { kind: 'opening'; id: string };
 let drag: Drag | null = null;
 
@@ -352,6 +379,7 @@ function onPointerDown(e: PointerEvent) {
       }
       const openingId = dataOf(target, 'opening');
       const pillarId = dataOf(target, 'pillar');
+      const rackId = dataOf(target, 'rack');
       const labelId = dataOf(target, 'label');
       const wallId = dataOf(target, 'wall');
       const areaId = dataOf(target, 'area');
@@ -360,6 +388,10 @@ function onPointerDown(e: PointerEvent) {
       } else if (edit && d && openingId) {
         editor.select('opening', openingId);
         drag = { kind: 'opening', id: openingId };
+      } else if (edit && d && rackId) {
+        const rack = d.racks.find((x) => x.id === rackId)!;
+        editor.select('rack', rackId);
+        drag = { kind: 'point', what: 'rack', id: rackId, start: p, before: [rack.x ?? 0, rack.y ?? 0] };
       } else if (edit && d && pillarId) {
         const pillar = d.pillars.find((x) => x.id === pillarId)!;
         editor.select('pillar', pillarId);
@@ -383,7 +415,7 @@ function onPointerDown(e: PointerEvent) {
       } else if (edit && dataOf(target, 'outline')) {
         editor.select('outline');
       } else {
-        drag = { kind: 'pan', start: [e.clientX, e.clientY], view: { ...view.value }, moved: false, areaId };
+        drag = { kind: 'pan', start: [e.clientX, e.clientY], view: { ...view.value }, moved: false, areaId, rackId };
         panning.value = true;
       }
       return;
@@ -408,9 +440,12 @@ function onPointerDown(e: PointerEvent) {
       state.snapHint = null;
       return;
     case 'door':
-    case 'window':
       if (state.openingPreview) editor.addOpening();
-      else toast.error(`${state.tool === 'window' ? 'Ein Fenster' : 'Eine Tür'} sitzt in einer Wand: auf eine Wand klicken, die lang genug ist.`);
+      else toast.error('Eine Tür sitzt in einer Wand: auf eine Wand klicken, die lang genug ist.');
+      return;
+    case 'rack':
+      editor.addRack(pillarAt(p, ghostShape.value));
+      state.snapHint = null;
       return;
     case 'label':
       editor.addLabel(p);
@@ -544,6 +579,12 @@ function onPointerMove(e: PointerEvent) {
       [pillar.x, pillar.y] = pillarAt(target, pillar, pillar.id);
       return;
     }
+    if (drag.what === 'rack') {
+      const rack = d.racks.find((x) => x.id === id);
+      if (!rack) return;
+      [rack.x, rack.y] = pillarAt(target, rackShape(rack), rack.id);
+      return;
+    }
     const label = d.labels.find((x) => x.id === id);
     if (!label) return;
     label.x = snap(target[0], step());
@@ -562,8 +603,8 @@ function onPointerMove(e: PointerEvent) {
     state.drawing.b = snapAt(p, { faces: true });
     return;
   }
-  if (state.tool === 'door' || state.tool === 'window') {
-    const kind = state.tool === 'window' ? 'window' : state.options.doorKind;
+  if (state.tool === 'door') {
+    const kind = state.options.doorKind;
     // Zweiflüglig: zusammen so breit wie beide Flügel
     const leaves = state.options.leaves;
     const width = kind === 'double' ? Number((leaves[0] + leaves[1]).toFixed(6)) : state.options.widths[kind];
@@ -578,6 +619,8 @@ function onPointerMove(e: PointerEvent) {
   const waiting = (l: { a: PlanPoint; b?: PlanPoint } | null) => !!l?.a && !l.b;
   if (state.tool === 'pillar') {
     state.cursor = pillarAt(p, { shape: state.options.pillarShape, width: state.options.pillarSize, depth: state.options.pillarSize, rotation: 0 });
+  } else if (state.tool === 'rack') {
+    state.cursor = pillarAt(p, ghostShape.value);
   } else if (state.tool === 'wall') {
     const pts = state.drawing && 'points' in state.drawing ? state.drawing.points : [];
     state.cursor = pts.length ? wallPointAt(pts[pts.length - 1]!, p, chainRefs(pts)) : snapAt(p);
@@ -597,13 +640,18 @@ function onPointerUp() {
   // Nach allem, was das Loslassen noch ändert (unten), ein Schritt
   window.setTimeout(() => editor.editing.value && editor.hold(false), 0);
   const d = state.draft;
-  if (dr?.kind === 'pan' && !dr.moved) editor.select(dr.areaId ? 'area' : null, dr.areaId ?? undefined);
+  // Klick ohne Ziehen: Rack bzw. Fläche wählen (auch beim Ansehen, für die Angaben)
+  if (dr?.kind === 'pan' && !dr.moved) {
+    if (dr.rackId) editor.select('rack', dr.rackId);
+    else editor.select(dr.areaId ? 'area' : null, dr.areaId ?? undefined);
+  }
   if (dr?.kind === 'vertex' && d) commitShape(dr.shape, dr.id, dr.before);
   if (dr?.kind === 'move' && d) commitShape('area', dr.id, dr.before);
   if ((dr?.kind === 'wallEnd' || dr?.kind === 'wallMove') && d) editor.commitWalls(dr.snapshot);
   if (dr?.kind === 'point' && d) {
-    const item = dr.what === 'pillar' ? d.pillars.find((x) => x.id === dr.id) : d.labels.find((x) => x.id === dr.id);
-    if (item) editor.commitPoint(item, dr.before, dr.what === 'pillar' ? 'Die Säule' : 'Die Beschriftung');
+    const list = { pillar: d.pillars, rack: d.racks, label: d.labels }[dr.what] as { id: string; x: number; y: number }[];
+    const item = list.find((x) => x.id === dr.id);
+    if (item) editor.commitPoint(item, dr.before, { pillar: 'Die Säule', rack: 'Das Rack', label: 'Die Beschriftung' }[dr.what]);
   }
   if ((state.tool === 'outline' || state.tool === 'area') && state.drawing && 'a' in state.drawing) {
     const r = drawingRect.value!;
@@ -664,6 +712,13 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (state.tool === 'wall' && drawing) {
       editor.endChain();
+      return;
+    }
+    // Platzieren abbrechen: das Rack bleibt unter «Noch zu platzieren» und gewählt
+    if (state.placeRackId) {
+      const id = state.placeRackId;
+      editor.resetTools();
+      editor.select('rack', id);
       return;
     }
     state.drawing = null;
@@ -830,6 +885,15 @@ watch(
           {{ formatNumber(dist(drawingPoly.last, state.cursor), 2) }} m
         </text>
       </template>
+      <rect
+        v-if="rackGhost"
+        class="ghost"
+        :x="rackGhost.x - rackGhost.width / 2"
+        :y="rackGhost.y - rackGhost.depth / 2"
+        :width="rackGhost.width"
+        :height="rackGhost.depth"
+        :transform="`rotate(${rackGhost.rotation} ${rackGhost.x} ${rackGhost.y})`"
+      />
       <g v-if="pillarGhost" class="ghost" :transform="`translate(${pillarGhost.x} ${pillarGhost.y})`">
         <circle v-if="state.options.pillarShape === 'round'" :r="state.options.pillarSize / 2" />
         <rect v-else :x="-state.options.pillarSize / 2" :y="-state.options.pillarSize / 2" :width="state.options.pillarSize" :height="state.options.pillarSize" />
@@ -908,7 +972,7 @@ watch(
 .tool-wall,
 .tool-pillar,
 .tool-door,
-.tool-window,
+.tool-rack,
 .tool-label,
 .tool-measure,
 .tool-scale {

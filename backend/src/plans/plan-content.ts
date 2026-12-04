@@ -3,6 +3,9 @@ import {
   AREA_KIND_LABELS,
   AREA_KINDS,
   OPENING_KINDS,
+  RACK_AIRFLOWS,
+  RACK_KINDS,
+  RACK_NUMBERINGS,
   WALL_ALIGNS,
   pointInPolygon,
   polygonArea,
@@ -80,6 +83,51 @@ const openingSchema = z.object({
   leaf: z.number().finite().positive().optional(),
 });
 
+/** Masse eines Racks in mm */
+const mm = (what: string) =>
+  z.number().int(`${what}: ganze Millimeter`).min(100, `${what}: mindestens 100 mm`).max(5000, `${what}: höchstens 5000 mm`);
+const mmOptional = (what: string) => mm(what).nullable().default(null);
+const kg = (what: string) => z.number().finite().min(0, `${what}: nicht negativ`).max(100000).nullable().default(null);
+
+/** Angaben eines Racks, im Plan und in der Liste (Entscheid vom 04.12.2026) */
+export const rackDetailsSchema = z.object({
+  name: z.string().trim().min(1, 'Ein Rack hat keinen Namen').max(NAME_MAX, `Name: höchstens ${NAME_MAX} Zeichen`),
+  description: z.string().trim().max(DESCRIPTION_MAX, `Beschreibung: höchstens ${DESCRIPTION_MAX} Zeichen`).default(''),
+  kind: z.enum(RACK_KINDS).default('server'),
+  units: z.number().int().min(1, 'Höheneinheiten: mindestens 1').max(60, 'Höheneinheiten: höchstens 60').default(42),
+  numbering: z.enum(RACK_NUMBERINGS).default('bottom'),
+  outerWidth: mm('Breite aussen'),
+  outerDepth: mm('Tiefe aussen'),
+  outerHeight: mm('Höhe aussen'),
+  innerWidth: mmOptional('Breite innen'),
+  innerDepth: mmOptional('Tiefe innen'),
+  innerHeight: mmOptional('Höhe innen'),
+  weight: kg('Gewicht'),
+  maxWeight: kg('Maximalgewicht'),
+  airflow: z.enum(RACK_AIRFLOWS).default('frontToBack'),
+});
+export type RackDetails = z.infer<typeof rackDetailsSchema>;
+
+/** Innenmasse höchstens so gross wie die Aussenmasse */
+export function rackProblems(r: RackDetails): string[] {
+  const inner = [
+    ['Breite', r.innerWidth, r.outerWidth],
+    ['Tiefe', r.innerDepth, r.outerDepth],
+    ['Höhe', r.innerHeight, r.outerHeight],
+  ] as const;
+  return inner.filter(([, i, o]) => i !== null && i > o).map(([what]) => `Rack «${r.name}»: ${what} innen grösser als aussen`);
+}
+
+/** Rack im Stockwerk; ohne Lage (x und y null) steht es unter «Noch zu platzieren» */
+const rackSchema = rackDetailsSchema
+  .extend({
+    id: z.uuid(),
+    x: coordinate.nullable().default(null),
+    y: coordinate.nullable().default(null),
+    rotation: z.number().finite().min(0).max(360).default(0),
+  })
+  .refine((r) => (r.x === null) === (r.y === null), 'Ein Rack hat nur eine halbe Lage');
+
 const labelSchema = z.object({
   id: z.uuid(),
   text: z.string().trim().min(1, 'Eine Beschriftung ist leer').max(LABEL_MAX, `Beschriftung: höchstens ${LABEL_MAX} Zeichen`),
@@ -107,6 +155,7 @@ export const floorContentSchema = z
     walls: z.array(wallSchema).max(2000).default([]),
     pillars: z.array(pillarSchema).max(1000).default([]),
     openings: z.array(openingSchema).max(2000).default([]),
+    racks: z.array(rackSchema).max(1000).default([]),
     /** Sichtbare Ebenen des Stockwerks, für alle (Entscheid vom 25.11.2026) */
     layers: z
       .object({ plan: z.boolean(), areas: z.boolean(), structure: z.boolean(), labels: z.boolean() })
@@ -132,20 +181,26 @@ export const floorContentSchema = z
     for (const o of c.openings) {
       const wall = walls.get(o.wallId);
       if (!wall) {
-        issue(`${o.kind === 'window' ? 'Ein Fenster' : 'Eine Tür'} gehört zu keiner Wand`);
+        issue('Eine Tür gehört zu keiner Wand');
         continue;
       }
       const length = wallLength(wall);
       if (o.offset - o.width / 2 < -0.01 || o.offset + o.width / 2 > length + 0.01) {
-        issue(`${o.kind === 'window' ? 'Ein Fenster' : 'Eine Tür'} ist breiter als ihre Wand`);
+        issue('Eine Tür ist breiter als ihre Wand');
       }
       if (o.kind === 'double' && o.leaf !== undefined && (o.leaf < 0.1 - 1e-9 || o.leaf > o.width - 0.1 + 1e-9)) {
         issue('Ein Flügel einer zweiflügligen Tür ist schmaler als 10 cm');
       }
     }
 
-    // Umriss: Pflicht, sobald etwas im Stockwerk ist, und er umschliesst alles
-    const empty = !c.areas.length && !c.walls.length && !c.pillars.length && !c.labels.length;
+    // Racks: Namen eindeutig im Stockwerk, Innenmasse höchstens so gross wie aussen
+    const rackDuplicates = duplicateNames(c.racks.map((r) => r.name));
+    if (rackDuplicates.length) issue(`Diese Racks gibt es im Stockwerk doppelt: «${rackDuplicates.join('», «')}»`);
+    for (const problem of c.racks.flatMap(rackProblems)) issue(problem);
+
+    // Umriss: Pflicht, sobald etwas im Stockwerk ist, und er umschliesst alles (Racks ohne Lage brauchen keinen)
+    const placed = c.racks.filter((r): r is typeof r & { x: number; y: number } => r.x !== null && r.y !== null);
+    const empty = !c.areas.length && !c.walls.length && !c.pillars.length && !c.labels.length && !placed.length;
     if (!c.outline) {
       if (!empty) issue('Das Stockwerk braucht einen Umriss');
       return;
@@ -159,6 +214,7 @@ export const floorContentSchema = z
       ...c.areas.filter((a) => !shapeInPolygon(a.points, true, outline)).map((a) => `«${areaName(a)}»`),
       ...(c.walls.some((w) => !segmentInPolygon(w.a, w.b, outline)) ? ['eine Wand'] : []),
       ...(c.pillars.some((p) => !pointInPolygon([p.x, p.y], outline)) ? ['eine Säule'] : []),
+      ...placed.filter((r) => !pointInPolygon([r.x, r.y], outline)).map((r) => `das Rack «${r.name}»`),
       ...c.labels.filter((l) => !pointInPolygon([l.x, l.y], outline)).map((l) => `die Beschriftung «${l.text}»`),
     ];
     if (outside.length) issue(`Der Umriss muss alles im Stockwerk umschliessen, ausserhalb liegt: ${outside.slice(0, 5).join(', ')}`);

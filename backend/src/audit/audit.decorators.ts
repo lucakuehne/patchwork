@@ -21,7 +21,8 @@ export type AuditTarget =
   | 'mailTemplate'
   | 'planSite'
   | 'planBuilding'
-  | 'planFloor';
+  | 'planFloor'
+  | 'planRack';
 
 /** Objekt, vor der Aktion gelesen (beim Löschen ist es danach weg) */
 export interface ResolvedTarget {

@@ -1831,17 +1831,17 @@ await step('rechte', async () => {
   await table.waitFor();
   if ((await page.locator('.card', { hasText: 'Bereiche der IT' }).count()) > 0) throw new Error('Karte «Bereiche der IT» noch da');
   const box = (role, label) => page.getByRole('checkbox', { name: `${role}: ${label}`, exact: true });
-  for (const label of ['Verwaltung', 'Auswertungen', 'Pläne bearbeiten']) {
+  for (const label of ['Verwaltung', 'Auswertungen', 'Infrastruktur bearbeiten']) {
     if (!(await box('Admin', label).isChecked()) || !(await box('Admin', label).isDisabled())) throw new Error(`Admin: ${label} nicht fest gesetzt`);
     if ((await box('Standard', label).isChecked()) || !(await box('Standard', label).isDisabled())) throw new Error(`Standard: ${label} nicht fest leer`);
   }
-  // «Pläne bearbeiten» schliesst «Pläne ansehen» ein; ohne «Pläne ansehen» fällt auch «Pläne bearbeiten» weg
-  await box('IT', 'Pläne bearbeiten').check();
-  if (!(await box('IT', 'Pläne ansehen').isChecked())) throw new Error('«Pläne ansehen» nicht mitgesetzt');
+  // «Infrastruktur bearbeiten» schliesst «Infrastruktur ansehen» ein; ohne «ansehen» fällt auch «bearbeiten» weg
+  await box('IT', 'Infrastruktur bearbeiten').check();
+  if (!(await box('IT', 'Infrastruktur ansehen').isChecked())) throw new Error('«Infrastruktur ansehen» nicht mitgesetzt');
   await page.locator('.unsaved', { hasText: 'Ungespeicherte Änderungen' }).waitFor();
   await shot('52-rechte');
-  await box('IT', 'Pläne ansehen').uncheck();
-  if (await box('IT', 'Pläne bearbeiten').isChecked()) throw new Error('«Pläne bearbeiten» ohne «Pläne ansehen»');
+  await box('IT', 'Infrastruktur ansehen').uncheck();
+  if (await box('IT', 'Infrastruktur bearbeiten').isChecked()) throw new Error('«Infrastruktur bearbeiten» ohne «Infrastruktur ansehen»');
   // Ohne Eingang, Störungen, Aufgaben und Pläne: Hinweis, Speichern gesperrt
   for (const label of ['Eingang sehen und bearbeiten', 'Störungen sehen und bearbeiten', 'Aufgaben sehen und bearbeiten']) await box('IT', label).uncheck();
   await page.locator('.error-text', { hasText: 'mindestens eines dieser Rechte' }).waitFor();
@@ -2243,10 +2243,14 @@ function makePdf(pageCount) {
 }
 
 await step('plaene', async () => {
-  // Entscheide vom 20.11.2026: Standort → Gebäude → Stockwerk mit Umriss, Flächen und Bauteilen, massstabsgetreu
+  // Entscheide vom 20.11.2026: Standort → Gebäude → Stockwerk mit Umriss, Flächen und Bauteilen, massstabsgetreu.
+  // Seit 04.12.2026 unter «Infrastruktur» mit den Reitern «Pläne» und «Racks»; die frühere Adresse leitet weiter.
   await page.goto(`${BASE}/plans`);
-  await page.locator('.plans-page h1', { hasText: 'Pläne' }).waitFor();
-  if (!(await page.locator('.header .tab', { hasText: 'Pläne' }).count())) throw new Error('Menüpunkt «Pläne» fehlt');
+  await page.waitForURL(/\/infrastructure\/plans$/);
+  await page.locator('.plans-page h1', { hasText: 'Infrastruktur' }).waitFor();
+  if (!(await page.locator('.header .tab', { hasText: 'Infrastruktur' }).count())) throw new Error('Menüpunkt «Infrastruktur» fehlt');
+  if ((await page.locator('.infra-tab.active').innerText()).trim() !== 'Pläne') throw new Error('Reiter «Pläne» nicht aktiv');
+  if (!(await page.locator('.infra-tab', { hasText: 'Racks' }).count())) throw new Error('Reiter «Racks» fehlt');
   const dialog = page.locator('.dialog');
   const addNode = async (button, name) => {
     await button.click();
@@ -2280,6 +2284,9 @@ await step('plaene', async () => {
 
   // Bearbeiten: zuerst der Umriss, dann eine Fläche (Rechteck ziehen), Namen eintippen, speichern
   await page.getByRole('button', { name: 'Bearbeiten' }).click();
+  // Ohne Änderung noch nichts ungespeichert
+  await page.locator('.tools').waitFor();
+  if (await page.locator('.unsaved').count()) throw new Error('Gleich nach «Bearbeiten» schon «Ungespeicherte Änderungen»');
   const tool = (name) => page.locator('.tools').getByRole('button', { name, exact: true });
   if (!(await tool('Wand').isDisabled())) throw new Error('«Wand» ohne Umriss nicht gesperrt');
   const stage = page.locator('.stage svg').first();
@@ -2335,7 +2342,7 @@ await step('plaene', async () => {
   await toast('muss den Umriss berühren');
   if ((await page.locator('.stage polygon.area').count()) !== 3) throw new Error('Fläche ausserhalb angelegt');
 
-  // Wände entlang der Fläche, Tür und Fenster in der Wand, Säule
+  // Wände entlang der Fläche, Türen in der Wand, Rack, Säule
   await tool('Auswählen').click();
   await page.mouse.click(...(await at(0.27, 0.3)));
   await page.locator('#plan-area-name').waitFor();
@@ -2366,11 +2373,34 @@ await step('plaene', async () => {
   await page.getByRole('button', { name: 'Flügel tauschen' }).click();
   if ((await page.locator('#plan-opening-leaf1').inputValue()) !== '40') throw new Error('Flügel nicht getauscht');
 
-  await tool('Fenster').click();
-  await page.mouse.move(...(await at(0.3, 0.15)));
-  await page.mouse.click(...(await at(0.3, 0.15)));
-  await page.locator('.details h2', { hasText: 'Fenster' }).waitFor();
-  if ((await page.locator('.stage .opening line.glass').count()) < 5) throw new Error('Fenster nicht gezeichnet');
+  // Fenster gibt es nicht mehr (Entscheid vom 04.12.2026)
+  if (await tool('Fenster').count()) throw new Error('Werkzeug «Fenster» noch da');
+  // Rack im Sitzungszimmer Pilatus: Name vorgeschlagen, Angaben rechts, 90° drehen; Vorderseite und Luftstrom gezeichnet
+  await tool('Rack').click();
+  await page.mouse.move(...(await at(0.6, 0.3)));
+  await page.locator('.stage rect.ghost').waitFor({ state: 'attached' });
+  await page.mouse.click(...(await at(0.6, 0.3)));
+  await page.locator('.details h2', { hasText: 'Rack' }).waitFor();
+  // Kein vorgegebener Name: das Feld ist leer und hat den Fokus
+  if ((await page.locator('#plan-rack-name').inputValue()) !== '') throw new Error('Rack hat einen vorgegebenen Namen');
+  await page.waitForFunction(() => document.activeElement?.id === 'plan-rack-name');
+  await page.locator('.details .error-text', { hasText: 'Ein Rack braucht einen Namen' }).waitFor();
+  await page.locator('#plan-rack-name').fill('Core');
+  await page.locator('#plan-rack-kind').selectOption('network');
+  await page.locator('#plan-rack-units').fill('24');
+  await page.locator('#plan-rack-airflow').selectOption('leftToRight');
+  await page.locator('[data-field="plan-rack-inner-width"]').fill('700');
+  await page.locator('.details .error-text', { hasText: 'Breite innen grösser als aussen' }).waitFor();
+  await page.locator('[data-field="plan-rack-inner-width"]').fill('');
+  await page.getByRole('button', { name: '90° drehen' }).click();
+  if ((await page.locator('#plan-rack-rotation').inputValue()) !== '90') throw new Error('Rack nicht gedreht');
+  if (!(await page.locator('.details .facts', { hasText: 'Sitzungszimmer Pilatus' }).count())) throw new Error('Raum des Racks fehlt');
+  for (const part of ['.rack-front', '.rack-flow-tip']) {
+    if (!(await page.locator(`.stage g.rack.selected ${part}`).count())) throw new Error(`Rack ohne ${part}`);
+  }
+  // Gedreht: das Rack ist breiter als tief (1000 × 600 mm)
+  const rackBox = await page.locator('.stage g.rack .rack-body').boundingBox();
+  if (!(rackBox.width > rackBox.height * 1.4)) throw new Error(`Rack nicht gedreht gezeichnet: ${JSON.stringify(rackBox)}`);
   await tool('Säule').click();
   await page.locator('.options').getByRole('button', { name: 'Rund', exact: true }).click();
   await page.mouse.click(...(await at(0.55, 0.8)));
@@ -2459,10 +2489,29 @@ await step('plaene', async () => {
   await tree.locator('.node.floor', { hasText: '1. OG' }).locator('.count', { hasText: '2 Räume' }).waitFor();
   await page.getByRole('button', { name: '← Zum Stockwerk' }).click();
   const facts = await page.locator('.details .facts').innerText();
-  for (const text of ['Umriss', 'Räume', 'Gang/Flur', '6 Wände', '2 Türen', '1 Fenster', '2 Säulen']) {
+  for (const text of ['Umriss', 'Räume', 'Gang/Flur', '6 Wände', '2 Türen', '2 Säulen', '1 Rack']) {
     if (!facts.includes(text)) throw new Error(`Angaben ohne «${text}»: ${facts}`);
   }
   await shot('137-plaene-bauteile');
+
+  // Räume im Baum unter dem Stockwerk, zu Beginn zugeklappt; ein Klick zeigt den Raum im Plan
+  if (await tree.locator('.node.room').count()) throw new Error('Räume im Baum nicht zugeklappt');
+  await tree.getByRole('button', { name: 'Räume von 1. OG aufklappen' }).click();
+  const roomNames = (await tree.locator('.node.room .node-label').allInnerTexts()).map((t) => t.trim());
+  if (roomNames.join('|') !== 'Sitzungszimmer Pilatus|Sitzungszimmer Säntis') throw new Error(`Räume im Baum: ${roomNames.join(', ')}`);
+  await tree.locator('.node.room').getByRole('button', { name: 'Sitzungszimmer Säntis', exact: true }).click();
+  await page.locator('.details h2', { hasText: 'Sitzungszimmer Säntis' }).waitFor();
+  await tree.locator('.node.room.active', { hasText: 'Sitzungszimmer Säntis' }).waitFor();
+  // Rack beim Ansehen: anklicken zeigt die Angaben
+  await page.getByRole('button', { name: 'Ganzes Stockwerk zeigen' }).click();
+  await page.locator('.stage g.rack').click();
+  await page.locator('.details h2', { hasText: 'Core' }).waitFor();
+  const rackFacts = await page.locator('.details .facts').innerText();
+  for (const text of ['Sitzungszimmer Pilatus', 'Netzwerkschrank', '24 HE', 'HE 1 unten', '600 × 1000 × 2000 mm', 'Links → rechts']) {
+    if (!rackFacts.includes(text)) throw new Error(`Angaben des Racks ohne «${text}»: ${rackFacts}`);
+  }
+  if (!(await page.getByRole('link', { name: 'In der Liste der Racks' }).count())) throw new Error('Verweis auf die Liste der Racks fehlt');
+  await shot('138-plaene-rack-raeume');
 
   // Ebenen: Bauteile ausblenden
   await page.locator('.layers summary').click();
@@ -2560,24 +2609,149 @@ await step('plaene', async () => {
   if (!deleteText.includes('2 Stockwerke, 2 Räume')) throw new Error(`Rückfrage beim Löschen: ${deleteText}`);
   await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
-  // IT mit dem Recht «Pläne ansehen»: ansehen ja, ändern nein
+  // IT mit dem Recht «Infrastruktur ansehen»: ansehen ja, ändern nein (Pläne und Racks)
   const permissions = (await api('GET', '/settings/permissions')).data;
   const ivan = (await api('GET', '/admin/users')).data.find((u) => u.email.startsWith('ivan-'));
   await api('PUT', '/settings/permissions', { it: [...permissions.it.filter((p) => p !== 'plansView' && p !== 'plansEdit'), 'plansView'] });
   try {
     await api('POST', '/auth/logout');
     await login(ivan.email, 'geheim-geheim');
-    await page.goto(`${BASE}/plans`);
+    await page.goto(`${BASE}/infrastructure/plans`);
     await page.locator('.plan-tree .node.floor').first().waitFor();
     if (await page.getByRole('button', { name: 'Bearbeiten' }).count()) throw new Error('IT kann bearbeiten');
     if (await page.locator('.plan-tree .node-action').count()) throw new Error('IT sieht Aktionen im Baum');
     if (!(await page.getByRole('button', { name: 'Drucken' }).count())) throw new Error('IT kann nicht drucken');
     await shot('134-plaene-it');
+    await page.locator('.infra-tab', { hasText: 'Racks' }).click();
+    await page.locator('tr[data-rack]', { hasText: 'Core' }).waitFor();
+    if (await page.getByRole('button', { name: '+ Rack' }).count()) throw new Error('IT kann Racks anlegen');
+    await page.locator('tr[data-rack]', { hasText: 'Core' }).click();
+    await page.locator('.dialog .head h2', { hasText: 'Core' }).waitFor();
+    if (await page.locator('.dialog').getByRole('button', { name: 'Bearbeiten' }).count()) throw new Error('IT kann Racks bearbeiten');
+    await page.locator('.dialog').getByRole('button', { name: 'Schliessen' }).click();
   } finally {
     await api('POST', '/auth/logout');
     await login('ada@test.local', 'geheim-geheim');
     await api('PUT', '/settings/permissions', permissions);
   }
+});
+
+await step('racks', async () => {
+  // Liste der Racks (Entscheid vom 04.12.2026): Ort mit Raum; anlegen und ändern auch hier, neue stehen im Plan unter
+  // «Noch zu platzieren»; «Im Plan zeigen»
+  const toast = (text) => page.locator('.toast', { hasText: text }).last().waitFor();
+  await page.goto(`${BASE}/infrastructure/plans`);
+  await page.locator('.infra-tab', { hasText: 'Racks' }).click();
+  await page.waitForURL(/\/infrastructure\/racks$/);
+  const core = page.locator('tr[data-rack]', { hasText: 'Core' });
+  await core.waitFor();
+  const coreText = await core.innerText();
+  for (const text of ['Netzwerkschrank', '24', 'Hauptsitz · Gebäude A · 1. OG · Sitzungszimmer Pilatus']) {
+    if (!coreText.includes(text)) throw new Error(`Zeile ohne «${text}»: ${coreText}`);
+  }
+  // Anlegen: Standort und Gebäude vorgewählt (es gibt nur je eines), Stockwerk wählen; doppelter Name gemeldet
+  const dialog = page.locator('.dialog');
+  await page.getByRole('button', { name: '+ Rack' }).click();
+  await dialog.locator('.head h2', { hasText: 'Rack anlegen' }).waitFor();
+  await dialog.getByLabel('Stockwerk des Racks').selectOption({ label: '1. OG' });
+  await dialog.locator('#rack-form-name').fill('core');
+  await dialog.locator('.error-text', { hasText: 'Dieses Rack gibt es im Stockwerk schon' }).waitFor();
+  await dialog.locator('#rack-form-name').fill('Server 1');
+  await dialog.locator('#rack-form-units').fill('47');
+  await dialog.locator('[data-field="rack-form-outer-depth"]').fill('1200');
+  await dialog.locator('#rack-form-weight').fill('120');
+  await dialog.locator('#rack-form-max-weight').fill('1000');
+  await shot('139-racks-anlegen');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await toast('Rack «Server 1» angelegt');
+  await dialog.locator('.head h2', { hasText: 'Server 1' }).waitFor();
+  const facts = await dialog.locator('.facts').innerText();
+  for (const text of ['Serverschrank', '47 HE', '600 × 1200 × 2000 mm', '120 kg', '1000 kg', 'Vorne → hinten']) {
+    if (!facts.includes(text)) throw new Error(`Angaben ohne «${text}»: ${facts}`);
+  }
+  await dialog.locator('.detail', { hasText: 'Hauptsitz · Gebäude A · 1. OG · noch nicht platziert' }).waitFor();
+  // Bearbeiten: in ein anderes Stockwerk (auch ohne Umriss), dann zurück und Beschreibung ändern
+  await dialog.getByRole('button', { name: 'Bearbeiten' }).click();
+  await dialog.locator('.head h2', { hasText: 'Rack bearbeiten' }).waitFor();
+  await dialog.getByLabel('Stockwerk des Racks').selectOption({ label: 'EG' });
+  await dialog.locator('.hint', { hasText: 'Im anderen Stockwerk kommt das Rack wieder unter «Noch zu platzieren»' }).waitFor();
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await dialog.locator('.detail', { hasText: 'Hauptsitz · Gebäude A · EG · noch nicht platziert' }).waitFor();
+  await dialog.getByRole('button', { name: 'Bearbeiten' }).click();
+  await dialog.getByLabel('Stockwerk des Racks').selectOption({ label: '1. OG' });
+  await dialog.locator('#rack-form-description').fill('Virtualisierung');
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await toast('Gespeichert');
+  await dialog.locator('.detail', { hasText: 'Virtualisierung' }).waitFor();
+  await dialog.getByRole('button', { name: 'Schliessen' }).click();
+  // Suche und Filter
+  const rows = page.locator('tr[data-rack]');
+  await page.locator('.filters input[type="search"]').fill('virtual');
+  await page.locator('.count', { hasText: '1 von 2 Racks' }).waitFor();
+  if ((await rows.count()) !== 1) throw new Error('Suche nach der Beschreibung');
+  await page.locator('.filters input[type="search"]').fill('');
+  await page.getByLabel('Standort', { exact: true }).selectOption({ label: 'Hauptsitz' });
+  await page.getByLabel('Gebäude', { exact: true }).selectOption({ label: 'Gebäude A' });
+  await page.getByLabel('Stockwerk', { exact: true }).selectOption({ label: 'EG' });
+  await page.locator('td.none', { hasText: 'Keine Racks gefunden' }).waitFor();
+  await page.getByLabel('Stockwerk', { exact: true }).selectOption({ label: '1. OG' });
+  if ((await rows.count()) !== 2) throw new Error('Filter nach Stockwerk');
+  await page.getByLabel('Nur noch zu platzieren').check();
+  if ((await rows.count()) !== 1 || !(await rows.first().innerText()).includes('Server 1')) throw new Error('Filter «Nur noch zu platzieren»');
+  await page.locator('td.unplaced', { hasText: 'noch nicht platziert' }).waitFor();
+  await shot('140-racks');
+  await page.getByLabel('Nur noch zu platzieren').uncheck();
+
+  // «Im Plan zeigen» bei einem Rack ohne Lage: gewählt, rechts «noch nicht platziert»; platzieren, aus dem Plan nehmen,
+  // über die Liste «Noch zu platzieren» wieder platzieren, speichern
+  await page.locator('tr[data-rack]', { hasText: 'Server 1' }).click();
+  await dialog.getByRole('button', { name: 'Im Plan zeigen' }).click();
+  await page.waitForURL(/\/infrastructure\/plans\?floor=.+&rack=/);
+  await page.locator('.details h2', { hasText: 'Server 1' }).waitFor();
+  await page.locator('.details .facts', { hasText: 'noch nicht platziert' }).waitFor();
+  const stage = page.locator('.stage svg').first();
+  const at = async (x, y) => {
+    const box = await stage.boundingBox();
+    return [box.x + box.width * x, box.y + box.height * y];
+  };
+  const placedCount = () => page.locator('.stage g.rack').count();
+  const racksBefore = await placedCount();
+  await page.getByRole('button', { name: 'Bearbeiten' }).click();
+  await page.locator('.details').getByRole('button', { name: 'Platzieren', exact: true }).click();
+  await page.locator('.tool-hint', { hasText: 'Rack «Server 1» platzieren' }).waitFor();
+  await page.mouse.move(...(await at(0.45, 0.55)));
+  await page.locator('.stage rect.ghost').waitFor({ state: 'attached' });
+  await page.mouse.click(...(await at(0.45, 0.55)));
+  if ((await placedCount()) !== racksBefore + 1) throw new Error('Rack nicht platziert');
+  await page.getByRole('button', { name: 'Aus dem Plan nehmen' }).click();
+  if ((await placedCount()) !== racksBefore) throw new Error('Rack nicht aus dem Plan genommen');
+  await page.getByRole('button', { name: '← Zum Stockwerk' }).click();
+  const waiting = page.locator('.details .unplaced-row', { hasText: 'Server 1' });
+  await waiting.waitFor();
+  await shot('141-racks-noch-zu-platzieren');
+  await waiting.getByRole('button', { name: 'Platzieren' }).click();
+  await page.mouse.move(...(await at(0.45, 0.55)));
+  await page.mouse.click(...(await at(0.45, 0.55)));
+  await page.locator('.details h2', { hasText: 'Rack' }).waitFor();
+  if ((await placedCount()) !== racksBefore + 1) throw new Error('Rack aus der Liste nicht platziert');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await toast('Gespeichert');
+  await page.locator('.infra-tab', { hasText: 'Racks' }).click();
+  if ((await page.locator('tr[data-rack]', { hasText: 'Server 1' }).innerText()).includes('noch nicht platziert')) throw new Error('Rack in der Liste nicht platziert');
+
+  // Löschen fragt nach
+  await page.locator('tr[data-rack]', { hasText: 'Server 1' }).click();
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await dialog.locator('.confirm', { hasText: 'Rack «Server 1» löschen?' }).waitFor();
+  await dialog.locator('.confirm').getByRole('button', { name: 'Löschen' }).click();
+  await toast('Rack «Server 1» gelöscht');
+  if ((await rows.count()) !== 1) throw new Error('Rack nicht gelöscht');
+  // «Im Plan zeigen»: der Plan des Stockwerks mit dem gewählten Rack
+  await core.click();
+  await dialog.getByRole('button', { name: 'Im Plan zeigen' }).click();
+  await page.waitForURL(/\/infrastructure\/plans\?floor=.+&rack=/);
+  await page.locator('.details h2', { hasText: 'Core' }).waitFor();
+  if (!(await page.locator('.stage g.rack.selected').count())) throw new Error('Rack im Plan nicht gewählt');
 });
 
 await step('portal', async () => {

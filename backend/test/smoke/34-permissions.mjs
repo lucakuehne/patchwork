@@ -17,7 +17,7 @@ async function itWith(permissions) {
   return saved;
 }
 
-await step('Rechte: Vorgabe, «Pläne bearbeiten» schliesst «Pläne ansehen» ein, mindestens ein Bereich', async () => {
+await step('Rechte: Vorgabe, «Infrastruktur bearbeiten» schliesst «Infrastruktur ansehen» ein, mindestens ein Bereich', async () => {
   await loginAs(ADA, 'geheim-geheim');
   assert.deepEqual(await api('GET', '/settings/permissions'), DEFAULT, 'Vorgabe: Eingang, Störungen, Aufgaben');
   assert.deepEqual((await api('GET', '/areas')).permissions, ['inbox', 'incident', 'task', 'plansView', 'plansEdit', 'reports', 'admin'], 'Admins: alle');
@@ -27,7 +27,7 @@ await step('Rechte: Vorgabe, «Pläne bearbeiten» schliesst «Pläne ansehen» 
   await api('PUT', '/settings/permissions', {}, { expect: [400] });
   await loginAs(IVAN, 'geheim-geheim');
   assert.deepEqual(await api('GET', '/areas'), { areas: ['task', 'plans'], permissions: ['task', 'plansView', 'plansEdit'] });
-  // Mit «Pläne bearbeiten» legt die IT an und löscht
+  // Mit «Infrastruktur bearbeiten» legt die IT an und löscht
   const site = await api('POST', '/plans/sites', { name: `Rechte ${RUN}` });
   await api('DELETE', `/plans/sites/${site.id}`);
   await api('PUT', '/settings/permissions', DEFAULT, { expect: [403] });

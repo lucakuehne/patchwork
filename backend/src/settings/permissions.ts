@@ -17,8 +17,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   inbox: 'Eingang sehen und bearbeiten',
   incident: 'Störungen sehen und bearbeiten',
   task: 'Aufgaben sehen und bearbeiten',
-  plansView: 'Pläne ansehen',
-  plansEdit: 'Pläne bearbeiten',
+  plansView: 'Infrastruktur ansehen',
+  plansEdit: 'Infrastruktur bearbeiten',
   reports: 'Auswertungen',
   admin: 'Verwaltung',
 };
@@ -31,7 +31,7 @@ export interface PermissionSettings {
 }
 export const DEFAULT_PERMISSIONS: PermissionSettings = { it: ['inbox', 'incident', 'task'] };
 
-/** Gespeicherte Rechte bereinigen: Reihenfolge wie in der Liste, «Pläne bearbeiten» schliesst «Pläne ansehen» ein */
+/** Gespeicherte Rechte bereinigen: Reihenfolge wie in der Liste, «Infrastruktur bearbeiten» schliesst «Infrastruktur ansehen» ein */
 export function normalizePermissions(list: readonly string[]): Permission[] {
   const set = new Set(list);
   if (set.has('plansEdit')) set.add('plansView');

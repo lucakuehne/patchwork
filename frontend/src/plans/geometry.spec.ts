@@ -36,9 +36,13 @@ import {
   stairLines,
   wallPolygons,
   wallsAlong,
+  rackAirflowDirection,
+  rackPolygon,
+  placedRacks,
+  RACK_DEFAULTS,
   type FloorShapes,
 } from './geometry';
-import type { PlanArea, PlanOpening, PlanPoint, PlanWall } from '../types';
+import type { PlacedRack, PlanArea, PlanOpening, PlanPoint, PlanWall } from '../types';
 
 const L: PlanPoint[] = [
   [5, 13],
@@ -148,7 +152,7 @@ describe('Umriss', () => {
   });
 });
 
-describe('Türen und Fenster', () => {
+describe('Türen', () => {
   const w = wall([0, 0], [5, 0]);
   const door: PlanOpening = { id: 'o', wallId: 'w', offset: 2, width: 0.9, kind: 'door', hinge: 'start', side: 'left' };
 
@@ -161,7 +165,8 @@ describe('Türen und Fenster', () => {
     expect(round(d.leaves[0]!)).toEqual([[1.55, 0.1], [1.55, 1]]);
     expect(d.arcs[0]).toMatch(/^M 1\.55 1(\.0+\d*)? A 0\.9 0\.9 0 0 [01] 2\.45 0\.1/);
     expect(openingDrawing({ ...door, kind: 'double', width: 1.6 }, f).leaves).toHaveLength(2);
-    expect(openingDrawing({ ...door, kind: 'window' }, f).lines).toHaveLength(5);
+    const gap = openingDrawing({ ...door, kind: 'opening' }, f);
+    expect([gap.leaves.length, gap.arcs.length]).toEqual([0, 0]);
     expect(openingFrame({ ...door, wallId: 'x' }, [w])).toBeNull();
     // Bündige Wand: die Öffnung sitzt in der Mitte der Dicke
     expect(round([openingFrame(door, [{ ...w, align: 'left' }])!.c])).toEqual([[2, 0.1]]);
@@ -328,5 +333,49 @@ describe('Zeichen in Flächen', () => {
       [[0, 0], [2, 2]],
       [[2, 0], [0, 2]],
     ]);
+  });
+});
+
+describe('Racks', () => {
+  const rack = (parts: Partial<PlacedRack> = {}): PlacedRack => ({ id: 'r', name: 'Rack 1', ...RACK_DEFAULTS, x: 2, y: 3, rotation: 0, ...parts });
+
+  it('Grundriss im Aussenmass: hinten links, hinten rechts, vorne rechts, vorne links; gedreht um die Mitte', () => {
+    expect(round(rackPolygon(rack()))).toEqual([
+      [1.7, 2.5],
+      [2.3, 2.5],
+      [2.3, 3.5],
+      [1.7, 3.5],
+    ]);
+    // 90° gedreht: die Vorderseite zeigt nach links
+    expect(round(rackPolygon(rack({ rotation: 90 })))).toEqual([
+      [2.5, 2.7],
+      [2.5, 3.3],
+      [1.5, 3.3],
+      [1.5, 2.7],
+    ]);
+  });
+
+  it('Luftstrom als Richtung im Plan, mit der Drehung', () => {
+    expect(rackAirflowDirection(rack())).toEqual([0, -1]);
+    expect(rackAirflowDirection(rack({ airflow: 'backToFront' }))).toEqual([0, 1]);
+    expect(rackAirflowDirection(rack({ airflow: 'leftToRight' }))).toEqual([1, 0]);
+    expect(rackAirflowDirection(rack({ airflow: 'frontToBack', rotation: 90 }))).toEqual([1, 0]);
+    expect(rackAirflowDirection(rack({ airflow: 'bottomToTop' }))).toBeNull();
+    expect(rackAirflowDirection(rack({ airflow: 'none' }))).toBeNull();
+  });
+
+  it('zählt für Ausdehnung, Andocken und Umriss', () => {
+    const r = rack({ x: 10, y: 10 });
+    const b = floorBounds(shapes({ racks: [r] }), null);
+    expect([b.x, b.y, Number(b.w.toFixed(3)), Number(b.h.toFixed(3))]).toEqual([9.7, 9.5, 0.6, 1]);
+    expect(snapTargets(shapes({ racks: [r] }), { faces: true }).lines).toHaveLength(4);
+    expect(snapTargets(shapes({ racks: [r] }), { faces: true, exceptPillarId: 'r' }).lines).toHaveLength(0);
+    expect(outsideOutline(rectPoints(0, 0, 5, 5), { ...shapes({}), racks: [r] })).toEqual(['das Rack «Rack 1»']);
+    // Ohne Lage (noch zu platzieren) zählt ein Rack nirgends mit
+    const waiting = { ...r, id: 'w', x: null, y: null };
+    expect(floorBounds(shapes({ racks: [waiting] }), null)).toEqual(floorBounds(shapes({}), null));
+    expect(snapTargets(shapes({ racks: [waiting] }), { faces: true }).lines).toHaveLength(0);
+    expect(outsideOutline(rectPoints(0, 0, 5, 5), { ...shapes({}), racks: [waiting] })).toEqual([]);
+    expect(placedRacks([r, waiting]).map((x) => x.id)).toEqual(['r']);
   });
 });

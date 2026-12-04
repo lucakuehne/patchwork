@@ -28,6 +28,8 @@ const PATHS: Record<string, string> = {
   '/admin/checklisten': '/admin/checklist-templates',
   '/admin/textbausteine': '/admin/snippets',
   '/admin/regeln': '/admin/rules',
+  // «Pläne» heisst seit 04.12.2026 «Infrastruktur»
+  '/plans': '/infrastructure/plans',
 };
 
 /**

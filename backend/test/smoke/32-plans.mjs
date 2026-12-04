@@ -1,6 +1,6 @@
-// Smoke-Test, Bereich «Pläne» (läuft über test/smoke.mjs, Entscheide vom 20.11.2026): Standorte, Gebäude, Stockwerke;
-// je Stockwerk Umriss, Flächen (Räume, Gänge …), Bauteile und Beschriftungen; ansehen mit «Pläne ansehen», ändern mit
-// «Pläne bearbeiten»
+// Smoke-Test, Bereich «Infrastruktur» (läuft über test/smoke.mjs, Entscheide vom 20.11. und 04.12.2026): Standorte,
+// Gebäude, Stockwerke; je Stockwerk Umriss, Flächen (Räume, Gänge …), Bauteile, Racks und Beschriftungen; die Liste der
+// Racks; ansehen mit «Infrastruktur ansehen», ändern mit «Infrastruktur bearbeiten»
 import { api, assert, BASE, cookie, IVAN, loginAs, PNG, RUN, step } from './lib.mjs';
 
 const ADA = 'ada@test.local';
@@ -24,26 +24,37 @@ const editable = (floor) => ({
   walls: floor.walls,
   pillars: floor.pillars,
   openings: floor.openings,
+  racks: floor.racks,
   labels: floor.labels,
   plan: null,
   contentUpdatedAt: floor.contentUpdatedAt,
 });
+/** Räume eines Stockwerks im Baum */
+const treeRooms = async (floorId) =>
+  (await api('GET', '/plans'))
+    .flatMap((site) => site.buildings.flatMap((b) => b.floors))
+    .find((fl) => fl.id === floorId)
+    .rooms.map((r) => r.name);
 
-await step('Pläne: ansehen mit «Pläne ansehen», ändern mit «Pläne bearbeiten»; Admins immer', async () => {
+await step('Infrastruktur: ansehen mit «Infrastruktur ansehen», ändern mit «Infrastruktur bearbeiten»; Admins immer', async () => {
   await loginAs(ADA, 'geheim-geheim');
   const before = await api('GET', '/settings/permissions');
   const base = before.it.filter((p) => p !== 'plansView' && p !== 'plansEdit');
   await api('PUT', '/settings/permissions', { it: base });
   await loginAs(IVAN, 'geheim-geheim');
   assert.ok(!(await api('GET', '/areas')).areas.includes('plans'), 'IT ohne «Pläne»');
-  assert.match((await api('GET', '/plans', undefined, { expect: [403] })).message, /Pläne ansehen/);
+  assert.match((await api('GET', '/plans', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
+  assert.match((await api('GET', '/plans/racks', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
   await loginAs(ADA, 'geheim-geheim');
   assert.ok((await api('GET', '/areas')).areas.includes('plans'), 'Admins immer');
   await api('PUT', '/settings/permissions', { it: [...base, 'plansView'] });
   await loginAs(IVAN, 'geheim-geheim');
   assert.ok((await api('GET', '/areas')).areas.includes('plans'));
   assert.ok(Array.isArray(await api('GET', '/plans')), 'IT sieht die Pläne');
-  assert.match((await api('POST', '/plans/sites', { name: `Darf nicht ${RUN}` }, { expect: [403] })).message, /Pläne bearbeiten/);
+  assert.ok(Array.isArray(await api('GET', '/plans/racks')), 'IT sieht die Racks');
+  assert.match((await api('POST', '/plans/sites', { name: `Darf nicht ${RUN}` }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
+  assert.match((await api('POST', `/plans/floors/${uuid()}/racks`, { name: 'Darf nicht' }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
+  assert.match((await api('DELETE', `/plans/racks/${uuid()}`, undefined, { expect: [403] })).message, /Infrastruktur bearbeiten/);
   await loginAs(ADA, 'geheim-geheim');
   await api('PUT', '/settings/permissions', before);
 });
@@ -72,8 +83,8 @@ await step('Pläne: Standort, Gebäude, Stockwerke anlegen, umbenennen, umordnen
   const floor = await api('GET', `/plans/floors/${og}`);
   assert.deepEqual([floor.name, floor.building.name, floor.site.name], ['1. OG', 'Gebäude Nord', `Hauptsitz ${RUN}`]);
   assert.deepEqual(
-    [floor.outline, floor.areas, floor.walls, floor.pillars, floor.openings, floor.labels, floor.plan],
-    [null, [], [], [], [], [], null],
+    [floor.outline, floor.areas, floor.walls, floor.pillars, floor.openings, floor.racks, floor.labels, floor.plan],
+    [null, [], [], [], [], [], [], null],
     'neues Stockwerk leer, ohne Umriss',
   );
 });
@@ -119,9 +130,10 @@ await step('Pläne: Inhalt speichern, Namen eindeutig im Stockwerk, gleichzeitig
   assert.match((await saveContent(og, content, { expect: [409] })).message, /inzwischen gespeichert/);
   const tree = await api('GET', '/plans');
   assert.equal(tree.find((s) => s.id === siteId).buildings[0].floors.find((f) => f.id === og).roomCount, 2, 'Räume im Baum');
+  assert.deepEqual(await treeRooms(og), ['Kaffeeecke', `Säntis ${RUN}`], 'Räume unter dem Stockwerk, nach Namen');
 });
 
-await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen, Türen und Fenster', async () => {
+await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen und Türen; keine Fenster mehr', async () => {
   const og = floorIds.og;
   let floor = await api('GET', `/plans/floors/${og}`);
   const base = editable(floor);
@@ -129,7 +141,7 @@ await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen
   assert.match((await saveContent(og, { ...base, outline: null }, { expect: [400] })).message, /braucht einen Umriss/);
   const outsideArea = { id: uuid(), kind: 'corridor', name: 'Laubengang', description: '', points: rect(20, 0, 2, 10) };
   assert.match((await saveContent(og, { ...base, areas: [...base.areas, outsideArea] }, { expect: [400] })).message, /umschliessen.*«Laubengang»/);
-  // Gang ohne Namen, Treppenhaus mit Namen, Aussenwände (je Kante eine, bündig innen) mit Tür und Fenster, Innenwand, Säule
+  // Gang ohne Namen, Treppenhaus mit Namen, Aussenwände (je Kante eine, bündig innen) mit Türen und Öffnung, Innenwand, Säule
   const corners = rect(0, 0, 20, 20);
   const outer = corners.map((a, i) => ({ id: uuid(), a, b: corners[(i + 1) % 4], thickness: 0.3, align: 'left' }));
   const inner = { id: uuid(), a: [9, 0.3], b: [9, 7], thickness: 0.1 };
@@ -144,7 +156,7 @@ await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen
     pillars: [{ id: uuid(), shape: 'round', x: 10, y: 9.5, width: 0.4, depth: 0.4, rotation: 0 }],
     openings: [
       { id: uuid(), wallId: outer[0].id, offset: 12, width: 1.6, kind: 'double', hinge: 'start', side: 'right' },
-      { id: uuid(), wallId: outer[1].id, offset: 4, width: 1.2, kind: 'window' },
+      { id: uuid(), wallId: outer[1].id, offset: 4, width: 1.2, kind: 'opening' },
       // Zweiflüglig mit ungleichen Flügeln: 90 + 40 cm
       { id: uuid(), wallId: outer[2].id, offset: 6, width: 1.3, kind: 'double', hinge: 'start', side: 'left', leaf: 0.9 },
     ],
@@ -153,6 +165,8 @@ await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen
     (await saveContent(og, { ...content, openings: [{ ...content.openings[2], leaf: 1.25 }] }, { expect: [400] })).message,
     /schmaler als 10 cm/,
   );
+  // Fenster gibt es seit 04.12.2026 nicht mehr
+  await saveContent(og, { ...content, openings: [{ ...content.openings[1], kind: 'window' }] }, { expect: [400] });
   // Tür in einer unbekannten Wand oder breiter als ihre Wand
   assert.match((await saveContent(og, { ...content, openings: [{ ...content.openings[0], wallId: uuid() }] }, { expect: [400] })).message, /keiner Wand/);
   assert.match((await saveContent(og, { ...content, openings: [{ ...content.openings[0], offset: 19.5 }] }, { expect: [400] })).message, /breiter als ihre Wand/);
@@ -171,7 +185,7 @@ await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen
   ], 'Flächen ohne Namen zuletzt');
   assert.deepEqual(floor.walls, [...outer, { ...inner, align: 'center' }], 'Wände als gerade Stücke, Lage mittig als Vorgabe');
   assert.deepEqual(floor.pillars, content.pillars);
-  assert.deepEqual(floor.openings[1], { ...content.openings[1], hinge: 'start', side: 'left' }, 'Vorgaben für Fenster');
+  assert.deepEqual(floor.openings[1], { ...content.openings[1], hinge: 'start', side: 'left' }, 'Vorgaben für Öffnungen');
   assert.equal(floor.openings[2].leaf, 0.9, 'Breite des ersten Flügels');
   // Ebenen: Vorgabe alle sichtbar, gespeichert für alle
   assert.deepEqual(floor.layers, { plan: true, areas: true, structure: true, labels: true }, 'Ebenen: Vorgabe');
@@ -185,6 +199,7 @@ await step('Pläne: Umriss umschliesst alles, Flächen nach Art, Wände, Säulen
   assert.deepEqual([hit.kind, hit.floorId, hit.description], ['stairs', og, 'bis ins 3. OG']);
   const tree = await api('GET', '/plans');
   assert.equal(tree.find((s) => s.id === siteId).buildings[0].floors.find((f) => f.id === og).roomCount, 2, 'nur Räume im Baum');
+  assert.deepEqual(await treeRooms(og), ['Kaffeeecke', `Säntis ${RUN}`], 'Treppenhaus und Gang nicht im Baum');
   // Leeres Stockwerk ohne Umriss bleibt erlaubt
   const eg = await api('GET', `/plans/floors/${floorIds.eg}`);
   await saveContent(floorIds.eg, { ...editable(eg), outline: null, areas: [] });
@@ -232,6 +247,121 @@ await step('Pläne: Suche nach Name und Beschreibung, mit Standort, Gebäude und
   await api('GET', '/plans/search?q=', undefined, { expect: [400] });
 });
 
+await step('Infrastruktur: Racks im Plan; Vorgaben, Namen eindeutig im Stockwerk, im Umriss, Masse geprüft, nicht in der Suche', async () => {
+  const og = floorIds.og;
+  const base = editable(await api('GET', `/plans/floors/${og}`));
+  const rack = { id: uuid(), name: `Rack ${RUN}`, outerWidth: 600, outerDepth: 1000, outerHeight: 2000, x: 2, y: 2 };
+  const twin = { ...rack, id: uuid(), name: `RACK ${RUN}`, x: 5 };
+  assert.match((await saveContent(og, { ...base, racks: [rack, twin] }, { expect: [400] })).message, /Racks gibt es im Stockwerk doppelt/);
+  assert.match((await saveContent(og, { ...base, racks: [{ ...rack, x: 30 }] }, { expect: [400] })).message, /ausserhalb liegt: das Rack «Rack /);
+  assert.match((await saveContent(og, { ...base, racks: [{ ...rack, innerDepth: 1100 }] }, { expect: [400] })).message, /Tiefe innen grösser als aussen/);
+  await saveContent(og, { ...base, racks: [{ ...rack, units: 61 }] }, { expect: [400] });
+  await saveContent(og, { ...base, racks: [{ ...rack, outerWidth: 50 }] }, { expect: [400] });
+  await saveContent(og, { ...base, racks: [{ ...rack, airflow: 'seitlich' }] }, { expect: [400] });
+  await saveContent(og, { ...base, racks: [{ ...rack, name: ' ' }] }, { expect: [400] });
+  assert.match((await saveContent(og, { ...base, racks: [{ ...rack, y: null }] }, { expect: [400] })).message, /halbe Lage/);
+  await saveContent(og, { ...base, racks: [rack] });
+  const floor = await api('GET', `/plans/floors/${og}`);
+  assert.deepEqual(
+    floor.racks,
+    [
+      {
+        ...rack,
+        description: '',
+        kind: 'server',
+        units: 42,
+        numbering: 'bottom',
+        innerWidth: null,
+        innerDepth: null,
+        innerHeight: null,
+        weight: null,
+        maxWeight: null,
+        airflow: 'frontToBack',
+        rotation: 0,
+      },
+    ],
+    'Rack mit Vorgaben',
+  );
+  // Alle Angaben, gedreht
+  const full = { ...floor.racks[0], description: 'Core', kind: 'network', units: 24, numbering: 'top', innerWidth: 550, weight: 85.5, maxWeight: 500, airflow: 'leftToRight', rotation: 90 };
+  await saveContent(og, { ...editable(floor), racks: [full] });
+  assert.deepEqual((await api('GET', `/plans/floors/${og}`)).racks, [full], 'alle Angaben gespeichert');
+  assert.equal((await api('GET', `/plans/search?q=${encodeURIComponent(`rack ${RUN}`)}`)).length, 0, 'Racks nicht in der Suche');
+});
+
+await step('Infrastruktur: Liste der Racks mit Ort und Raum; anlegen unter «Noch zu platzieren», platzieren, ändern, verschieben, löschen', async () => {
+  const { og, eg } = floorIds;
+  const mine = async () => (await api('GET', '/plans/racks')).filter((r) => r.site === `Hauptsitz ${RUN}`);
+  let list = await mine();
+  assert.deepEqual(
+    list.map((r) => [r.name, r.floorId, r.floor, r.building, r.room, r.units]),
+    [[`Rack ${RUN}`, og, '1. OG', 'Gebäude Nord', `Säntis ${RUN}`, 24]],
+    'Ort und Raum (in dem die Mitte liegt)',
+  );
+  const details = { name: 'Core', kind: 'network', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 85.5, maxWeight: 500 };
+  await api('POST', `/plans/floors/${uuid()}/racks`, details, { expect: [404] });
+  assert.match((await api('POST', `/plans/floors/${og}/racks`, { ...details, innerWidth: 900 }, { expect: [400] })).message, /Breite innen grösser als aussen/);
+  // Wer den Plan gerade bearbeitet, überschreibt das neue Rack nicht still
+  const stale = editable(await api('GET', `/plans/floors/${og}`));
+  const created = await api('POST', `/plans/floors/${og}/racks`, details);
+  assert.match((await saveContent(og, stale, { expect: [409] })).message, /inzwischen gespeichert/);
+  await api('POST', `/plans/floors/${og}/racks`, { ...details, name: 'CORE' }, { expect: [409] });
+  // Neu aus der Liste: ohne Lage, also «Noch zu platzieren», mit den Vorgaben
+  let floor = await api('GET', `/plans/floors/${og}`);
+  let core = floor.racks.find((r) => r.id === created.id);
+  assert.deepEqual([core.x, core.y, core.rotation, core.airflow, core.numbering], [null, null, 0, 'frontToBack', 'bottom'], 'noch zu platzieren, Vorgaben');
+  assert.deepEqual([(await mine()).find((r) => r.id === created.id).room], [null], 'ohne Lage kein Raum');
+  // Auch ein Stockwerk ohne Umriss nimmt Racks auf
+  const ug = (await api('POST', `/plans/buildings/${buildingId}/floors`, { name: 'UG' })).id;
+  const inUg = await api('POST', `/plans/floors/${ug}/racks`, { ...details, name: 'Lager' });
+  const ugFloor = await api('GET', `/plans/floors/${ug}`);
+  assert.deepEqual([ugFloor.outline, ugFloor.racks.map((r) => [r.name, r.x])], [null, [['Lager', null]]], 'ohne Umriss, noch zu platzieren');
+  // Speichern des Stockwerks ohne Umriss geht mit Racks ohne Lage; mit Lage braucht es den Umriss
+  await saveContent(ug, editable(ugFloor));
+  const ugSaved = await api('GET', `/plans/floors/${ug}`);
+  assert.match((await saveContent(ug, { ...editable(ugSaved), racks: [{ ...ugSaved.racks[0], x: 1, y: 1 }] }, { expect: [400] })).message, /braucht einen Umriss/);
+  await api('DELETE', `/plans/racks/${inUg.id}`);
+
+  // Im Plan platzieren: die Lage kommt mit dem Speichern des Stockwerks
+  await saveContent(og, { ...editable(floor), racks: floor.racks.map((r) => (r.id === created.id ? { ...r, x: 15, y: 15, rotation: 180 } : r)) });
+  list = await mine();
+  assert.deepEqual(
+    list.filter((r) => r.id === created.id).map((r) => [r.x, r.y, r.rotation, r.room]),
+    [[15, 15, 180, null]],
+    'platziert (nicht in einem Raum)',
+  );
+  // Ändern in der Liste: die Lage bleibt
+  await api('PUT', `/plans/racks/${created.id}`, { ...details, name: 'Core 1', units: 42 });
+  core = (await api('GET', `/plans/floors/${og}`)).racks.find((r) => r.id === created.id);
+  assert.deepEqual([core.name, core.units, core.x, core.y, core.rotation], ['Core 1', 42, 15, 15, 180]);
+  await api('PUT', `/plans/racks/${created.id}`, { ...details, name: `rack ${RUN}` }, { expect: [409] });
+  await api('PUT', `/plans/racks/${uuid()}`, details, { expect: [404] });
+  await api('PUT', `/plans/racks/${created.id}`, { ...details, floorId: uuid() }, { expect: [404] });
+  // Aus dem Plan nehmen: im Plan ohne Lage gespeichert, bleibt in der Liste
+  floor = await api('GET', `/plans/floors/${og}`);
+  await saveContent(og, { ...editable(floor), racks: floor.racks.map((r) => (r.id === created.id ? { ...r, x: null, y: null } : r)) });
+  assert.deepEqual((await mine()).filter((r) => r.id === created.id).map((r) => [r.x, r.rotation]), [[null, 180]], 'aus dem Plan genommen');
+  // Wieder platziert, dann in ein anderes Stockwerk: dort wieder «Noch zu platzieren», Drehung 0
+  floor = await api('GET', `/plans/floors/${og}`);
+  await saveContent(og, { ...editable(floor), racks: floor.racks.map((r) => (r.id === created.id ? { ...r, x: 15, y: 15 } : r)) });
+  await api('PUT', `/plans/racks/${created.id}`, { ...details, name: 'Core 1', floorId: eg });
+  list = await mine();
+  const moved = list.find((r) => r.id === created.id);
+  assert.deepEqual([moved.floorId, moved.floor, moved.room, moved.x, moved.y, moved.rotation], [eg, 'EG', null, null, null, 0], 'verschoben');
+  assert.deepEqual(list.map((r) => r.floor), ['1. OG', 'EG'], 'sortiert wie der Baum');
+  const { entries } = await api('GET', '/admin/audit-log?area=plans&limit=100');
+  assert.ok(entries.some((e) => e.action === 'Rack «Core» angelegt' && e.target === `Hauptsitz ${RUN} · Gebäude Nord · 1. OG`), 'angelegt');
+  assert.ok(entries.some((e) => e.action === 'Rack geändert' && e.target === `Hauptsitz ${RUN} · Gebäude Nord · 1. OG · Core 1`), 'geändert');
+  await api('DELETE', `/plans/racks/${created.id}`);
+  await api('DELETE', `/plans/racks/${created.id}`, undefined, { expect: [404] });
+  assert.ok(
+    (await api('GET', '/admin/audit-log?area=plans&limit=100')).entries.some((e) => e.action === 'Rack gelöscht' && e.target === `Hauptsitz ${RUN} · Gebäude Nord · EG · Core 1`),
+    'gelöscht',
+  );
+  assert.deepEqual((await mine()).map((r) => r.name), [`Rack ${RUN}`]);
+  await api('DELETE', `/plans/floors/${ug}`);
+});
+
 await step('Pläne: Aktionsprotokoll mit dem Weg, Löschen mit allem darunter', async () => {
   const { entries } = await api('GET', '/admin/audit-log?area=plans&limit=100');
   assert.ok(entries.some((e) => e.action === 'Standort angelegt' && e.target === `Hauptsitz ${RUN}`), 'Standort angelegt');
@@ -245,4 +375,5 @@ await step('Pläne: Aktionsprotokoll mit dem Weg, Löschen mit allem darunter', 
   await api('DELETE', `/plans/sites/${siteId}`);
   assert.ok(!(await api('GET', '/plans')).some((s) => s.id === siteId));
   assert.equal((await api('GET', `/plans/search?q=${encodeURIComponent(`säntis ${RUN}`)}`)).length, 0, 'Flächen mit gelöscht');
+  assert.ok(!(await api('GET', '/plans/racks')).some((r) => r.site === `Hauptsitz ${RUN}`), 'Racks mit gelöscht');
 });

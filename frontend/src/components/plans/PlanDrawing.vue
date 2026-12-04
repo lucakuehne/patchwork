@@ -14,6 +14,9 @@ import {
   stairLines,
   wallBand,
   wallPolygons,
+  placedRacks,
+  rackAirflowDirection,
+  rackPolygon,
 } from '../../plans/geometry';
 import type { FloorContent, Layers, OpeningDraft, PlanSelection } from '../../plans/editor';
 import type { PlanArea, PlanPoint } from '../../types';
@@ -21,7 +24,7 @@ import type { PlanArea, PlanPoint } from '../../types';
 /**
  * Zeichnung eines Stockwerks (Entscheide vom 20.11.2026), auf dem Bildschirm und im Druck gleich: Plan im Hintergrund,
  * Umriss, Flächen nach Art (Treppenhaus mit Strichen, Lift und Schacht mit Kreuz), Wände mit Lücken für Türen und
- * Fenster, Säulen, Namen und Beschriftungen. Klicks wertet die Zeichenfläche über die data-Attribute aus.
+ * Racks, Säulen, Namen und Beschriftungen. Klicks wertet die Zeichenfläche über die data-Attribute aus.
  */
 const props = defineProps<{
   content: FloorContent;
@@ -96,7 +99,7 @@ const openings = computed(() => {
     return [{ id, preview, kind: o.kind, gap: pointsAttr(d.gap), hit: pointsAttr(d.hit), leaves: d.leaves, arcs: d.arcs, lines: d.lines }];
   });
 });
-/** Maske der Wände: weiss zeigt, die Lücken der Türen und Fenster schwarz */
+/** Maske der Wände: weiss zeigt, die Lücken der Türen schwarz */
 const maskBox = computed(() => {
   const pts = [...(props.content.outline ?? []), ...props.content.walls.flatMap((w) => [w.a, w.b])];
   if (!pts.length) return { x: 0, y: 0, w: 1, h: 1 };
@@ -104,6 +107,44 @@ const maskBox = computed(() => {
   return { x: b.x - 5, y: b.y - 5, w: b.w + 10, h: b.h + 10 };
 });
 const pillarTransform = (p: { x: number; y: number; rotation: number }) => `translate(${p.x} ${p.y}) rotate(${p.rotation})`;
+
+/**
+ * Racks (Entscheid vom 04.12.2026): Rechteck im Aussenmass, die Vorderseite als dicke Linie, der Luftstrom als Pfeil
+ * (unten → oben als Punkt im Kreis), der Name klein in der Mitte
+ */
+const racks = computed(() =>
+  placedRacks(props.content.racks).map((r) => {
+    const poly = rackPolygon(r);
+    const w = r.outerWidth / 1000;
+    const d = r.outerDepth / 1000;
+    const dir = rackAirflowDirection(r);
+    const len = Math.min(w, d) * 0.7;
+    const head = Math.min(w, d) * 0.18;
+    let arrow: { line: [PlanPoint, PlanPoint]; tip: string } | null = null;
+    if (dir) {
+      const a: PlanPoint = [r.x - (dir[0] * len) / 2, r.y - (dir[1] * len) / 2];
+      const b: PlanPoint = [r.x + (dir[0] * len) / 2, r.y + (dir[1] * len) / 2];
+      const n: PlanPoint = [-dir[1], dir[0]];
+      const base: PlanPoint = [b[0] - dir[0] * head, b[1] - dir[1] * head];
+      arrow = {
+        line: [a, base],
+        tip: pointsAttr([b, [base[0] + (n[0] * head) / 1.6, base[1] + (n[1] * head) / 1.6], [base[0] - (n[0] * head) / 1.6, base[1] - (n[1] * head) / 1.6]]),
+      };
+    }
+    const box = bbox(poly);
+    return {
+      id: r.id,
+      name: r.name,
+      attr: pointsAttr(poly),
+      front: [poly[2]!, poly[3]!] as [PlanPoint, PlanPoint],
+      arrow,
+      up: r.airflow === 'bottomToTop' ? { x: r.x, y: r.y, r: Math.min(w, d) * 0.22 } : null,
+      fs: Math.max(0.05, Math.min(0.22, (box.w * 0.85) / (Math.max(r.name.length, 1) * 0.6), box.h * 0.45)),
+      x: r.x,
+      y: r.y,
+    };
+  }),
+);
 </script>
 
 <template>
@@ -158,7 +199,7 @@ const pillarTransform = (p: { x: number; y: number; rotation: number }) => `tran
       </g>
     </template>
 
-    <!-- Bauteile: Wände (mit Lücken), Säulen, Türen und Fenster -->
+    <!-- Bauteile: Wände (mit Lücken), Säulen und Türen; Racks weiter unten -->
     <template v-if="layers.structure">
       <g class="walls" :mask="`url(#${uid}-walls)`">
         <polygon v-for="w in walls" :key="w.id" class="wall" :class="{ selected: isSelected('wall', w.id) }" :points="w.attr" />
@@ -197,6 +238,23 @@ const pillarTransform = (p: { x: number; y: number; rotation: number }) => `tran
           {{ a.title }}
         </text>
         <text v-if="a.size" class="area-size" :x="a.cx" :y="a.cy + a.fs * 1.05" text-anchor="middle" :font-size="a.fs * 0.78">{{ a.size }}</text>
+      </g>
+    </template>
+
+    <!-- Racks (Ebene «Bauteile») über den Namen der Flächen: ein Rack in der Mitte eines Raums bleibt sichtbar -->
+    <template v-if="layers.structure">
+      <g v-for="r in racks" :key="r.id" class="rack" :class="{ selected: isSelected('rack', r.id), flash: flashId === r.id }" :data-rack="r.id">
+        <polygon class="rack-body" :points="r.attr" :vector-effect="ve" />
+        <line class="rack-front" :x1="r.front[0][0]" :y1="r.front[0][1]" :x2="r.front[1][0]" :y2="r.front[1][1]" :vector-effect="ve" />
+        <template v-if="r.arrow">
+          <line class="rack-flow" :x1="r.arrow.line[0][0]" :y1="r.arrow.line[0][1]" :x2="r.arrow.line[1][0]" :y2="r.arrow.line[1][1]" :vector-effect="ve" />
+          <polygon class="rack-flow-tip" :points="r.arrow.tip" />
+        </template>
+        <g v-if="r.up" class="rack-up">
+          <circle :cx="r.up.x" :cy="r.up.y" :r="r.up.r" :vector-effect="ve" />
+          <circle class="dot" :cx="r.up.x" :cy="r.up.y" :r="r.up.r / 3" />
+        </g>
+        <text class="rack-name" :x="r.x" :y="r.y" text-anchor="middle" dominant-baseline="middle" :font-size="r.fs">{{ r.name }}</text>
       </g>
     </template>
 
@@ -279,7 +337,8 @@ const pillarTransform = (p: { x: number; y: number; rotation: number }) => `tran
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .area.flash {
+  .area.flash,
+  .rack.flash .rack-body {
     animation: none;
   }
 }
@@ -333,6 +392,59 @@ const pillarTransform = (p: { x: number; y: number; rotation: number }) => `tran
 }
 .plan-drawing:not(.editing) .pillar {
   pointer-events: none;
+}
+/* Racks: auch beim Ansehen anklickbar (Angaben), beim Bearbeiten verschiebbar */
+.rack {
+  cursor: pointer;
+  --rack-fill: color-mix(in srgb, var(--surface) 70%, var(--text) 30%);
+}
+.editing .rack {
+  cursor: move;
+}
+.rack.selected {
+  --rack-fill: color-mix(in srgb, var(--accent) 35%, var(--surface));
+}
+.rack-body {
+  fill: var(--rack-fill);
+  stroke: var(--wall);
+  stroke-width: 1.2;
+}
+.rack.selected .rack-body {
+  stroke: var(--accent);
+}
+.rack-front {
+  stroke: var(--wall);
+  stroke-width: 3.5;
+  stroke-linecap: butt;
+}
+.rack.selected .rack-front {
+  stroke: var(--accent);
+}
+.rack-flow {
+  stroke: var(--text-muted);
+  stroke-width: 1.2;
+}
+.rack-flow-tip,
+.rack-up .dot {
+  fill: var(--text-muted);
+}
+.rack-up circle:not(.dot) {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.2;
+}
+/* Name mit einem Rand in der Farbe des Racks, damit er über dem Pfeil lesbar bleibt */
+.rack-name {
+  fill: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--rack-fill);
+  stroke-width: 0.2em;
+  stroke-linejoin: round;
+}
+.rack.flash .rack-body {
+  animation: flash 1.2s ease-out 2;
 }
 .opening .leaf {
   stroke: var(--wall);
@@ -436,6 +548,24 @@ const pillarTransform = (p: { x: number; y: number; rotation: number }) => `tran
   stroke: #5d6879;
   stroke-width: 0.02;
   stroke-dasharray: 0.08 0.05;
+}
+.print .rack-body {
+  fill: #e6e9ef;
+  stroke: #1c2330;
+  stroke-width: 0.02;
+}
+.print .rack-front {
+  stroke: #1c2330;
+  stroke-width: 0.06;
+}
+.print .rack-flow,
+.print .rack-up circle:not(.dot) {
+  stroke: #5d6879;
+  stroke-width: 0.02;
+}
+.print .rack-name {
+  fill: #1c2330;
+  stroke: #e6e9ef;
 }
 .print .opening .glass {
   stroke-width: 0.02;

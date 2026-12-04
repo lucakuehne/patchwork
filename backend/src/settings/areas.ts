@@ -14,7 +14,7 @@ export const ITEM_AREAS = ['inbox', 'incident', 'task'] as const;
 export type ItemArea = (typeof ITEM_AREAS)[number];
 export const AREAS = [...ITEM_AREAS, 'plans'] as const;
 export type Area = (typeof AREAS)[number];
-export const AREA_LABELS: Record<Area, string> = { inbox: 'Eingang', incident: 'Störungen', task: 'Aufgaben', plans: 'Pläne' };
+export const AREA_LABELS: Record<Area, string> = { inbox: 'Eingang', incident: 'Störungen', task: 'Aufgaben', plans: 'Infrastruktur' };
 
 export const areaOf = (type: ItemType | null): ItemArea => type ?? 'inbox';
 const isItemArea = (a: Area): a is ItemArea => (ITEM_AREAS as readonly string[]).includes(a);

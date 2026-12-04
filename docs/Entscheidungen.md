@@ -595,6 +595,59 @@ automatisch gesetzt.
   Beschreibung, Kommentare, Zuständig), nur mit kleinerer Schrift und weniger Abstand.
 - Beim Update erhalten «Backlog» und «Erledigt» der Aufgaben kleine Karten; neue Installationen ebenso.
 
+## Infrastruktur: Pläne und Racks, keine Fenster, Räume im Baum (bestätigt am 04.12.2026)
+
+- **Fenster** braucht es nicht: Das Werkzeug fällt weg, bestehende Fenster werden beim Update gelöscht.
+- **Menü «Infrastruktur»** statt «Pläne», mit zwei Reitern «Pläne» und «Racks»; ein Klick auf «Infrastruktur» öffnet
+  die Pläne. Adressen `/infrastructure/plans` und `/infrastructure/racks`, frühere Links auf `/plans` leiten weiter.
+- **Rechte:** «Pläne ansehen» und «Pläne bearbeiten» heissen «Infrastruktur ansehen» und «Infrastruktur bearbeiten» und
+  gelten für Pläne und Racks. Im Aktionsprotokoll heisst der Bereich «Infrastruktur».
+- **Rack im Plan:** ein Rechteck im Aussenmass (Breite × Tiefe), die Vorderseite als dicke Linie, der Luftstrom als
+  Pfeil; drehbar wie eine Säule, dazu «90° drehen»; dockt an Wände und Kanten an und liegt im Umriss. Racks gehören zur
+  Ebene «Bauteile». Die Suche bei den Plänen findet keine Racks.
+- **Angaben eines Racks:** Name (Pflicht, eindeutig im Stockwerk), Beschreibung, Typ (Serverschrank, Netzwerkschrank,
+  Wandschrank, offenes Rack mit 2 Pfosten, offenes Rack mit 4 Pfosten, Andere), Höheneinheiten (Vorgabe 42 HE),
+  Nummerierung (HE 1 unten oder oben, Vorgabe unten), Aussenmasse in mm (Breite × Tiefe × Höhe, Vorgabe 600 × 1000 ×
+  2000), Innenmasse in mm (Breite × Tiefe × Höhe), Gewicht und Maximalgewicht in kg, Luftstrom (vorne → hinten, hinten →
+  vorne, links → rechts, rechts → links, unten → oben, ohne).
+- **Reiter «Racks»:** Liste aller Racks über alle Standorte (Name, Typ, HE, Standort · Gebäude · Stockwerk · Raum,
+  Gewicht und Maximalgewicht) mit Suche und Filter nach Standort, Gebäude und Stockwerk; ein Klick zeigt alle Angaben,
+  «Im Plan zeigen» öffnet den Plan beim Rack. Racks lassen sich im Plan und in der Liste anlegen und ändern.
+- **Belegung der Höheneinheiten** (welches Gerät in welcher HE) später als eigener Schritt.
+- **Baum:** Unter jedem Stockwerk stehen seine Räume (nur die Art «Raum», nach Namen, zu Beginn zugeklappt); ein Klick
+  öffnet das Stockwerk und zeigt den Raum. Racks erscheinen nicht im Baum.
+- Details (bestätigt am 04.12.2026):
+  - Ein neues Rack hat keinen vorgegebenen Namen: Im Plan ist das Feld «Name» leer und hat gleich den Fokus; speichern
+    geht erst mit Namen.
+  - Der Raum eines Racks ist der Raum, in dem seine Mitte liegt (sonst leer).
+  - Höheneinheiten 1 bis 60, Masse 100 bis 5000 mm; Innenmasse, Gewicht und Maximalgewicht sind freiwillig. Löschen in
+    der Liste mit Rückfrage.
+  - Im Plan steht der Name klein in der Mitte des Racks; die Vorderseite ist die untere Kante (vor dem Drehen), der Pfeil
+    des Luftstroms zeigt in seine Richtung (unten → oben als Punkt im Kreis). Racks liegen über den Namen der Flächen,
+    damit ein Rack in der Mitte eines Raums sichtbar bleibt. «Im Plan zeigen» zoomt nah an das Rack heran.
+  - Auch beim Ansehen lässt sich ein Rack im Plan anklicken: Rechts stehen dann seine Angaben, der Raum und ein Verweis
+    «In der Liste der Racks».
+  - Beim Anlegen in der Liste sind Standort, Gebäude und Stockwerk aus den Filtern vorgewählt (bzw. das einzige, das es
+    gibt). Nach dem Anlegen oder Ändern zeigt die Liste gleich die Angaben des Racks.
+  - Die Suche der Liste findet Name, Beschreibung, Raum und Typ. Die Liste ist sortiert wie der Baum (Standort,
+    Gebäude, Stockwerk von oben nach unten), dann nach Namen.
+  - Liegt das Gewicht über dem Maximalgewicht, erscheint nur ein Hinweis; speichern geht trotzdem.
+- **Noch zu platzieren** (bestätigt am 04.12.2026): Ein in der Liste angelegtes Rack hat noch keine Lage im Plan.
+  - Beim Anlegen in der Liste ist das Stockwerk Pflicht, ein Umriss braucht es dafür nicht.
+  - Im Plan des Stockwerks stehen solche Racks rechts in den Angaben unter «Noch zu platzieren» (über der Liste der
+    Flächen, nur wenn es welche gibt). Beim Bearbeiten hat jedes einen Knopf «Platzieren»: Danach hängt das Rack am
+    Zeiger (andockend wie beim Werkzeug «Rack»), ein Klick setzt es; Esc bricht ab.
+  - In der Liste der Racks heisst der Ort «Standort · Gebäude · Stockwerk · noch nicht platziert»; dazu der Filter «Nur
+    noch zu platzieren». «Im Plan zeigen» öffnet das Stockwerk mit dem Rack gewählt.
+  - Wechselt man in der Liste das Stockwerk, kommt ein Rack dort wieder unter «Noch zu platzieren», mit der Drehung 0.
+  - Im Plan nimmt «Aus dem Plan nehmen» ein Rack wieder zurück unter «Noch zu platzieren»; es bleibt erhalten.
+  - Im Plan angelegte Racks stehen gleich an ihrem Platz (Werkzeug «Rack» wie bisher).
+- Technisch: Tabelle `plan_racks` (je Rack eine Zeile, Stockwerk, Lage in Metern oder leer für «noch zu platzieren»,
+  Drehung, Masse in mm, Gewicht in kg).
+  Das Speichern eines Stockwerks ersetzt seine Racks; Änderungen in der Liste setzen den Stand des Stockwerks, damit ein
+  gleichzeitiges Bearbeiten im Plan nicht still überschreibt. Die Schlüssel der Rechte (`plansView`, `plansEdit`) und des
+  Bereichs (`plans`) bleiben, nur die Namen ändern sich.
+
 ## Druck der Pläne: mehr Massstäbe, ohne Kopf- und Fusszeile des Browsers (bestätigt am 25.11.2026)
 
 - Anlass: Ein grosses Stockwerk passte nicht mehr auf 1:250 und wurde auf 1:500 gedruckt, nur etwa halb so hoch wie

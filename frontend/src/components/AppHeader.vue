@@ -21,8 +21,8 @@ const tabs = computed(() =>
     { area: 'inbox', to: '/inbox', label: 'Eingang', count: session.counts.inbox, segments: null, prefix: '/inbox' },
     { area: 'incident', to: '/incidents', label: 'Störungen', count: session.counts.incidents, segments: segments('incident'), prefix: '/incidents' },
     { area: 'task', to: '/tasks', label: 'Aufgaben', count: session.counts.tasks, segments: segments('task'), prefix: '/tasks' },
-    // Pläne ohne Zähler (Entscheid vom 20.11.2026)
-    { area: 'plans', to: '/plans', label: 'Pläne', count: null, segments: null, prefix: '/plans' },
+    // Infrastruktur (früher «Pläne», Entscheid vom 04.12.2026), ohne Zähler
+    { area: 'plans', to: '/infrastructure/plans', label: 'Infrastruktur', count: null, segments: null, prefix: '/infrastructure' },
   ].filter((tab) => session.areas.includes(tab.area as Area)),
 );
 

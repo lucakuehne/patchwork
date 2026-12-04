@@ -8,6 +8,10 @@ import type {
   PlanOpeningKind,
   PlanPillar,
   PlanPoint,
+  PlanRack,
+  PlacedRack,
+  PlanRackAirflow,
+  PlanRackKind,
   PlanWall,
   PlanWallAlign,
 } from '../types';
@@ -65,9 +69,50 @@ export const AREA_KIND_PLURALS: Record<PlanAreaKind, string> = {
 };
 /** Ohne Fläche in m² im Plan */
 export const AREA_WITHOUT_SIZE: PlanAreaKind[] = ['stairs', 'elevator', 'shaft'];
-export const OPENING_LABELS: Record<PlanOpeningKind, string> = { door: 'Tür', double: 'Zweiflüglige Tür', opening: 'Öffnung', window: 'Fenster' };
+export const OPENING_LABELS: Record<PlanOpeningKind, string> = { door: 'Tür', double: 'Zweiflüglige Tür', opening: 'Öffnung' };
 export const WALL_ALIGN_LABELS: Record<PlanWallAlign, string> = { center: 'Mittig', left: 'Bündig', right: 'Bündig' };
-export const OPENING_DEFAULT_WIDTH: Record<PlanOpeningKind, number> = { door: 0.9, double: 1.6, opening: 1, window: 1.2 };
+export const OPENING_DEFAULT_WIDTH: Record<PlanOpeningKind, number> = { door: 0.9, double: 1.6, opening: 1 };
+
+/* Racks (Entscheid vom 04.12.2026) */
+export const RACK_KIND_LABELS: Record<PlanRackKind, string> = {
+  server: 'Serverschrank',
+  network: 'Netzwerkschrank',
+  wall: 'Wandschrank',
+  open2: 'Offenes Rack, 2 Pfosten',
+  open4: 'Offenes Rack, 4 Pfosten',
+  other: 'Andere',
+};
+export const RACK_AIRFLOW_LABELS: Record<PlanRackAirflow, string> = {
+  frontToBack: 'Vorne → hinten',
+  backToFront: 'Hinten → vorne',
+  leftToRight: 'Links → rechts',
+  rightToLeft: 'Rechts → links',
+  bottomToTop: 'Unten → oben',
+  none: 'Ohne',
+};
+export const RACK_NUMBERING_LABELS: Record<PlanRack['numbering'], string> = { bottom: 'HE 1 unten', top: 'HE 1 oben' };
+/** Vorgaben eines neuen Racks (ohne Name und Lage) */
+export const RACK_DEFAULTS = {
+  description: '',
+  kind: 'server' as PlanRackKind,
+  units: 42,
+  numbering: 'bottom' as PlanRack['numbering'],
+  outerWidth: 600,
+  outerDepth: 1000,
+  outerHeight: 2000,
+  innerWidth: null,
+  innerDepth: null,
+  innerHeight: null,
+  weight: null,
+  maxWeight: null,
+  airflow: 'frontToBack' as PlanRackAirflow,
+} satisfies Omit<PlanRack, 'id' | 'name' | 'x' | 'y' | 'rotation'>;
+
+/** Hat das Rack eine Lage im Plan? Ohne steht es unter «Noch zu platzieren» (Entscheid vom 04.12.2026) */
+export const isPlaced = <T extends Pick<PlanRack, 'x' | 'y'>>(r: T): r is T & { x: number; y: number } => r.x !== null && r.y !== null;
+/** Nur die Racks mit Lage */
+export const placedRacks = (racks: PlanRack[] | undefined): PlacedRack[] => (racks ?? []).filter(isPlaced);
+
 export const DEFAULT_WALL_THICKNESS = 0.2;
 export const DEFAULT_PILLAR_SIZE = 0.3;
 
@@ -155,6 +200,7 @@ export interface FloorShapes {
   walls: PlanWall[];
   pillars: PlanPillar[];
   labels: PlanLabel[];
+  racks?: PlanRack[];
 }
 
 /** Ausdehnung des Stockwerks: Umriss, Flächen, Wände, Säulen, Beschriftungen und Plan; leer die Vorgabe */
@@ -165,6 +211,7 @@ export function floorBounds(c: FloorShapes, plan: PlanBackground | null): Box {
     ...c.walls.flatMap((w) => [w.a, w.b]),
     ...c.pillars.map((p): PlanPoint => [p.x, p.y]),
     ...c.labels.map((l): PlanPoint => [l.x, l.y]),
+    ...placedRacks(c.racks).flatMap((r) => rackPolygon(r)),
   ];
   if (plan) {
     points.push([plan.x, plan.y], [plan.x + plan.widthPx * plan.metersPerPx, plan.y + plan.heightPx * plan.metersPerPx]);
@@ -340,6 +387,28 @@ export interface SnapTargets {
   lines: [PlanPoint, PlanPoint][];
 }
 
+/** Grundriss eines Racks im Plan (Aussenmass in mm, gedreht um die Mitte); Ecken: hinten links, hinten rechts, vorne
+ * rechts, vorne links (die Vorderseite liegt vor dem Drehen unten) */
+export function rackPolygon(r: Pick<PlacedRack, 'x' | 'y' | 'outerWidth' | 'outerDepth' | 'rotation'>): PlanPoint[] {
+  return pillarPolygon({ x: r.x, y: r.y, width: r.outerWidth / 1000, depth: r.outerDepth / 1000, rotation: r.rotation });
+}
+
+/** Richtung des Luftstroms im Plan (Einheitsvektor), null bei «unten → oben» und «ohne» */
+export function rackAirflowDirection(r: Pick<PlanRack, 'airflow' | 'rotation'>): PlanPoint | null {
+  // Ohne Drehung: vorne ist unten (+y), rechts (von vorne gesehen) ist +x
+  const local: Partial<Record<PlanRackAirflow, PlanPoint>> = {
+    frontToBack: [0, -1],
+    backToFront: [0, 1],
+    leftToRight: [1, 0],
+    rightToLeft: [-1, 0],
+  };
+  const v = local[r.airflow];
+  if (!v) return null;
+  const a = (r.rotation * Math.PI) / 180;
+  // + 0 macht aus -0 eine 0
+  return [Number((v[0] * Math.cos(a) - v[1] * Math.sin(a)).toFixed(6)) + 0, Number((v[0] * Math.sin(a) + v[1] * Math.cos(a)).toFixed(6)) + 0];
+}
+
 /**
  * Ziele zum Einrasten: Ecken und Kanten von Umriss, Flächen und der Linie der Wände; mit «faces» auch die Seiten und
  * Ecken der Wände und eckigen Säulen (zum Andocken von Flächen und Säulen). Ohne die gerade bearbeiteten Formen.
@@ -364,6 +433,12 @@ export function snapTargets(
     for (const p of c.pillars) {
       if (p.id === opts.exceptPillarId || p.shape !== 'rect') continue;
       const poly = pillarPolygon(p);
+      points.push(...poly);
+      lines.push(...edges(poly, true));
+    }
+    for (const r of placedRacks(c.racks)) {
+      if (r.id === opts.exceptPillarId) continue;
+      const poly = rackPolygon(r);
       points.push(...poly);
       lines.push(...edges(poly, true));
     }
@@ -514,6 +589,9 @@ export function outsideOutline(outline: PlanPoint[], c: Omit<FloorShapes, 'outli
     ...c.areas.filter((a) => !shapeInPolygon(a.points, true, outline)).map((a) => `«${areaTitle(a)}»`),
     ...(c.walls.some((w) => !segmentInPolygon(w.a, w.b, outline)) ? ['eine Wand'] : []),
     ...(c.pillars.some((p) => !pointInPolygon([p.x, p.y], outline)) ? ['eine Säule'] : []),
+    ...placedRacks(c.racks)
+      .filter((r) => !pointInPolygon([r.x, r.y], outline))
+      .map((r) => `das Rack «${r.name}»`),
     ...c.labels.filter((l) => !pointInPolygon([l.x, l.y], outline)).map((l) => `«${l.text}»`),
   ];
 }
@@ -683,7 +761,7 @@ export function sideInside(a: PlanPoint, b: PlanPoint, polygon: PlanPoint[]): 'l
   return pointInPolygon(m, polygon, 0) ? 'left' : 'right';
 }
 
-/* ---------- Türen und Fenster ---------- */
+/* ---------- Türen ---------- */
 
 export interface OpeningFrame {
   /** Mitte (in der Mitte der Wanddicke), Richtung der Wand, Normale nach links, Wanddicke, Länge der Wand */
@@ -694,7 +772,7 @@ export interface OpeningFrame {
   len: number;
 }
 
-/** Lage einer Tür oder eines Fensters in ihrer Wand; null, wenn die Wand fehlt */
+/** Lage einer Tür in ihrer Wand; null, wenn die Wand fehlt */
 export function openingFrame(o: Pick<PlanOpening, 'wallId' | 'offset'>, walls: PlanWall[]): OpeningFrame | null {
   const wall = walls.find((w) => w.id === o.wallId);
   if (!wall) return null;
@@ -703,7 +781,7 @@ export function openingFrame(o: Pick<PlanOpening, 'wallId' | 'offset'>, walls: P
   return { c: add(add(wall.a, u, o.offset), n, (lo + hi) / 2), u, n, t: wall.thickness, len };
 }
 
-/** Zeichnung einer Tür oder eines Fensters: Lücke in der Wand, Türblätter mit Bogen, Linien des Fensters */
+/** Zeichnung einer Tür: Lücke in der Wand, Türblätter mit Bogen */
 export function openingDrawing(o: Pick<PlanOpening, 'width' | 'kind' | 'hinge' | 'side' | 'leaf'>, f: OpeningFrame, hitHalf = 0) {
   const at = (along: number, across: number): PlanPoint => [f.c[0] + f.u[0] * along + f.n[0] * across, f.c[1] + f.u[1] * along + f.n[1] * across];
   const h = o.width / 2;
@@ -731,8 +809,6 @@ export function openingDrawing(o: Pick<PlanOpening, 'width' | 'kind' | 'hinge' |
     const first = doubleLeaves(o)[0];
     leaf(-h, -h + first, first);
     leaf(h, -h + first, o.width - first);
-  } else if (o.kind === 'window') {
-    lines.push([at(-h, -half), at(h, -half)], [at(-h, half), at(h, half)], [at(-h, 0), at(h, 0)], [at(-h, -half), at(-h, half)], [at(h, -half), at(h, half)]);
   }
   return { gap, hit, leaves, arcs, lines };
 }
@@ -743,7 +819,7 @@ export function doubleLeaves(o: Pick<PlanOpening, 'width' | 'leaf'>): [number, n
   return [first, Number((o.width - first).toFixed(6))];
 }
 
-/** Nächste Wand zu einem Punkt (bis maxDistance neben ihr): für Türen und Fenster */
+/** Nächste Wand zu einem Punkt (bis maxDistance neben ihr): für Türen */
 export function nearestWall(p: PlanPoint, walls: PlanWall[], maxDistance: number) {
   let best: { wall: PlanWall; along: number; length: number; distance: number } | null = null;
   for (const wall of walls) {

@@ -96,18 +96,53 @@ describe('Inhalt eines Stockwerks', () => {
     ).toBeUndefined();
   });
 
-  it('Türen und Fenster gehören zu einer Wand und passen in ihren Abschnitt', () => {
+  it('Türen gehören zu einer Wand und passen in sie; Fenster gibt es nicht mehr', () => {
     const w = wall([0, 0], [5, 0]);
     const w2 = wall([5, 0], [5, 4]);
     const opening = (parts: Record<string, unknown>) => ({ id: crypto.randomUUID(), wallId: w.id, offset: 2, width: 0.9, kind: 'door', ...parts });
     const walls = [w, w2];
-    expect(message({ walls, openings: [opening({}), opening({ wallId: w2.id, offset: 3.4, width: 1.2, kind: 'window' })] })).toBeUndefined();
+    expect(message({ walls, openings: [opening({}), opening({ wallId: w2.id, offset: 3.4, width: 1.2, kind: 'opening' })] })).toBeUndefined();
+    expect(message({ walls, openings: [opening({ kind: 'window' })] })).toBeDefined();
     expect(message({ walls, openings: [opening({ wallId: crypto.randomUUID() })] })).toBe('Eine Tür gehört zu keiner Wand');
-    expect(message({ walls, openings: [opening({ wallId: w2.id, offset: 3.8, width: 1.2, kind: 'window' })] })).toBe('Ein Fenster ist breiter als ihre Wand');
+    expect(message({ walls, openings: [opening({ wallId: w2.id, offset: 3.8, width: 1.2, kind: 'opening' })] })).toBe('Eine Tür ist breiter als ihre Wand');
     expect(message({ walls, openings: [opening({ kind: 'garage' })] })).toBeDefined();
     // Zweiflüglig mit ungleichen Flügeln: 90 + 40 cm; ein Flügel unter 10 cm geht nicht
     expect(message({ walls, openings: [opening({ kind: 'double', width: 1.3, leaf: 0.9 })] })).toBeUndefined();
     expect(message({ walls, openings: [opening({ kind: 'double', width: 1.3, leaf: 1.25 })] })).toBe('Ein Flügel einer zweiflügligen Tür ist schmaler als 10 cm');
+  });
+
+  it('Racks: Angaben mit Vorgaben, Namen eindeutig, Innenmasse höchstens aussen, im Umriss', () => {
+    const rack = (parts: Record<string, unknown> = {}) => ({
+      id: crypto.randomUUID(),
+      name: 'Rack 1',
+      outerWidth: 600,
+      outerDepth: 1000,
+      outerHeight: 2000,
+      x: 2,
+      y: 2,
+      ...parts,
+    });
+    const parsed = floorContentSchema.parse(content({ racks: [rack()] })).racks[0]!;
+    expect([parsed.kind, parsed.units, parsed.numbering, parsed.airflow, parsed.innerWidth, parsed.weight, parsed.rotation]).toEqual([
+      'server',
+      42,
+      'bottom',
+      'frontToBack',
+      null,
+      null,
+      0,
+    ]);
+    expect(message({ racks: [rack(), rack({ name: 'RACK 1' })] })).toBe('Diese Racks gibt es im Stockwerk doppelt: «Rack 1»');
+    expect(message({ racks: [rack({ innerWidth: 700, innerDepth: 900 })] })).toBe('Rack «Rack 1»: Breite innen grösser als aussen');
+    expect(message({ racks: [rack({ units: 61 })] })).toBe('Höheneinheiten: höchstens 60');
+    expect(message({ racks: [rack({ outerWidth: 50 })] })).toBe('Breite aussen: mindestens 100 mm');
+    expect(message({ racks: [rack({ airflow: 'oben' })] })).toBeDefined();
+    expect(message({ outline: L, racks: [rack({ x: 15, y: 2 })] })).toContain('das Rack «Rack 1»');
+    expect(message({ outline: null, racks: [rack()] })).toBe('Das Stockwerk braucht einen Umriss');
+    // Noch zu platzieren: ohne Lage, auch ohne Umriss; nur eine halbe Lage geht nicht
+    expect(floorContentSchema.parse(content({ outline: null, racks: [rack({ x: null, y: null })] })).racks[0]).toMatchObject({ x: null, y: null });
+    expect(floorContentSchema.parse(content({ outline: null, racks: [rack({ x: undefined, y: undefined })] })).racks[0]).toMatchObject({ x: null, y: null });
+    expect(message({ racks: [rack({ y: null })] })).toBe('Ein Rack hat nur eine halbe Lage');
   });
 
   it('Wände: gerade Stücke mit Dicke in Grenzen, Lage mittig oder bündig', () => {

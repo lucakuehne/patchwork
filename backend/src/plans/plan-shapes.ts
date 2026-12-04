@@ -40,7 +40,8 @@ export interface PlanPillar {
   depth: number;
   rotation: number;
 }
-export const OPENING_KINDS = ['door', 'double', 'opening', 'window'] as const;
+/** Türen und Öffnungen; Fenster gibt es seit 04.12.2026 nicht mehr */
+export const OPENING_KINDS = ['door', 'double', 'opening'] as const;
 export type OpeningKind = (typeof OPENING_KINDS)[number];
 /**
  * Tür oder Fenster in einer Wand: Mitte «offset» Meter nach dem Anfang a der Wand. Anschlag («hinge»): am Anfang oder
@@ -66,6 +67,35 @@ export interface PlanLayers {
   labels: boolean;
 }
 export const DEFAULT_LAYERS: PlanLayers = { plan: true, areas: true, structure: true, labels: true };
+
+/** Racks (Entscheid vom 04.12.2026): Typ, Nummerierung der Höheneinheiten, Luftstrom */
+export const RACK_KINDS = ['server', 'network', 'wall', 'open2', 'open4', 'other'] as const;
+export type RackKind = (typeof RACK_KINDS)[number];
+export const RACK_NUMBERINGS = ['bottom', 'top'] as const;
+export const RACK_AIRFLOWS = ['frontToBack', 'backToFront', 'leftToRight', 'rightToLeft', 'bottomToTop', 'none'] as const;
+export type RackAirflow = (typeof RACK_AIRFLOWS)[number];
+/** Rack im Plan: Mitte in Metern, Drehung in Grad; Masse in mm, Gewichte in kg (freiwillig null) */
+export interface PlanRack {
+  id: string;
+  name: string;
+  description: string;
+  kind: RackKind;
+  units: number;
+  numbering: 'bottom' | 'top';
+  outerWidth: number;
+  outerDepth: number;
+  outerHeight: number;
+  innerWidth: number | null;
+  innerDepth: number | null;
+  innerHeight: number | null;
+  weight: number | null;
+  maxWeight: number | null;
+  airflow: RackAirflow;
+  /** Lage in Metern; null: noch zu platzieren */
+  x: number | null;
+  y: number | null;
+  rotation: number;
+}
 
 /** Toleranz beim Prüfen, ob etwas im Umriss liegt: 1 cm */
 export const INSIDE_TOLERANCE = 0.01;

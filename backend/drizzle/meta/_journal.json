@@ -428,6 +428,20 @@
       "when": 1795603705418,
       "tag": "0060_plan_layers",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796388219473,
+      "tag": "0061_plan_racks",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796388221552,
+      "tag": "0062_remove_windows",
+      "breakpoints": true
     }
   ]
 }

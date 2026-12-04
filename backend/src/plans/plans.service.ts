@@ -2,10 +2,32 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { and, asc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { likePattern } from '../audit/audit-text';
 import { InjectDb, type Db } from '../db/db.module';
-import { planAreas, planBuildings, planFloors, planLabels, planSites, type PlanFloorRow } from '../db/schema';
+import { planAreas, planBuildings, planFloors, planLabels, planRacks, planSites, type PlanFloorRow } from '../db/schema';
 import { StorageService } from '../storage/storage.service';
-import type { FloorContent } from './plan-content';
-import type { AreaKind } from './plan-shapes';
+import { rackProblems, type FloorContent, type RackDetails } from './plan-content';
+import { pointInPolygon, type AreaKind, type PlanPoint, type PlanRack } from './plan-shapes';
+
+
+const rackColumns = {
+  id: planRacks.id,
+  name: planRacks.name,
+  description: planRacks.description,
+  kind: planRacks.kind,
+  units: planRacks.units,
+  numbering: planRacks.numbering,
+  outerWidth: planRacks.outerWidth,
+  outerDepth: planRacks.outerDepth,
+  outerHeight: planRacks.outerHeight,
+  innerWidth: planRacks.innerWidth,
+  innerDepth: planRacks.innerDepth,
+  innerHeight: planRacks.innerHeight,
+  weight: planRacks.weight,
+  maxWeight: planRacks.maxWeight,
+  airflow: planRacks.airflow,
+  x: planRacks.x,
+  y: planRacks.y,
+  rotation: planRacks.rotation,
+};
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'de', { numeric: true });
 
@@ -26,9 +48,9 @@ export class PlansService {
     private readonly storage: StorageService,
   ) {}
 
-  /** Baum: Standorte und Gebäude nach Namen, Stockwerke wie im Gebäude (oberstes zuerst) */
+  /** Baum: Standorte und Gebäude nach Namen, Stockwerke wie im Gebäude (oberstes zuerst), darunter die Räume */
   async tree() {
-    const [sites, buildings, floors] = await Promise.all([
+    const [sites, buildings, floors, rooms] = await Promise.all([
       this.db.select({ id: planSites.id, name: planSites.name }).from(planSites),
       this.db.select({ id: planBuildings.id, siteId: planBuildings.siteId, name: planBuildings.name }).from(planBuildings),
       this.db
@@ -43,6 +65,11 @@ export class PlansService {
         })
         .from(planFloors)
         .orderBy(asc(planFloors.position), asc(planFloors.createdAt)),
+      // Räume je Stockwerk (nur die Art «Raum»), Entscheid vom 04.12.2026
+      this.db
+        .select({ id: planAreas.id, floorId: planAreas.floorId, name: planAreas.name })
+        .from(planAreas)
+        .where(eq(planAreas.kind, 'room')),
     ]);
     return sites.sort(byName).map((site) => ({
       ...site,
@@ -51,7 +78,17 @@ export class PlansService {
         .sort(byName)
         .map(({ siteId: _, ...building }) => ({
           ...building,
-          floors: floors.filter((f) => f.buildingId === building.id).map(({ id, name, roomCount }) => ({ id, name, roomCount })),
+          floors: floors
+            .filter((f) => f.buildingId === building.id)
+            .map(({ id, name, roomCount }) => ({
+              id,
+              name,
+              roomCount,
+              rooms: rooms
+                .filter((r) => r.floorId === id)
+                .map((r) => ({ id: r.id, name: r.name ?? '' }))
+                .sort(byName),
+            })),
         })),
     }));
   }
@@ -66,12 +103,13 @@ export class PlansService {
       .where(eq(planFloors.id, id))
       .limit(1);
     if (!row) throw new NotFoundException('Stockwerk nicht gefunden');
-    const [areas, labels] = await Promise.all([
+    const [areas, labels, racks] = await Promise.all([
       this.db
         .select({ id: planAreas.id, kind: planAreas.kind, name: planAreas.name, description: planAreas.description, points: planAreas.points })
         .from(planAreas)
         .where(eq(planAreas.floorId, id)),
       this.db.select({ id: planLabels.id, text: planLabels.text, x: planLabels.x, y: planLabels.y }).from(planLabels).where(eq(planLabels.floorId, id)),
+      this.db.select(rackColumns).from(planRacks).where(eq(planRacks.floorId, id)),
     ]);
     const f = row.floor;
     return {
@@ -87,6 +125,7 @@ export class PlansService {
       walls: f.walls,
       pillars: f.pillars,
       openings: f.openings,
+      racks: (racks as PlanRack[]).sort(byName),
       layers: f.layers,
       labels,
       plan: planOf(f),
@@ -267,6 +306,8 @@ export class PlansService {
         if (content.labels.length) {
           await tx.insert(planLabels).values(content.labels.map((l) => ({ id: l.id, floorId: id, text: l.text, x: l.x, y: l.y })));
         }
+        await tx.delete(planRacks).where(eq(planRacks.floorId, id));
+        if (content.racks.length) await tx.insert(planRacks).values(content.racks.map((r) => ({ ...r, floorId: id })));
         const [updated] = await tx
           .update(planFloors)
           .set({
@@ -318,6 +359,95 @@ export class PlansService {
       oldKey: floor.planStorageKey,
       columns: { ...placement, planStorageKey: key, planContentType: image!.contentType, planWidthPx: p.widthPx, planHeightPx: p.heightPx },
     };
+  }
+
+  /* ---------- Racks (Entscheid vom 04.12.2026) ---------- */
+
+  /** Alle Racks mit Standort, Gebäude, Stockwerk und dem Raum, in dem ihre Mitte liegt; sortiert wie der Baum, dann nach Namen */
+  async racks() {
+    const [rows, rooms] = await Promise.all([
+      this.db
+        .select({ ...rackColumns, floorId: planFloors.id, floor: planFloors.name, building: planBuildings.name, site: planSites.name, floorPosition: planFloors.position, floorCreated: planFloors.createdAt })
+        .from(planRacks)
+        .innerJoin(planFloors, eq(planFloors.id, planRacks.floorId))
+        .innerJoin(planBuildings, eq(planBuildings.id, planFloors.buildingId))
+        .innerJoin(planSites, eq(planSites.id, planBuildings.siteId)),
+      this.db.select({ floorId: planAreas.floorId, name: planAreas.name, points: planAreas.points }).from(planAreas).where(eq(planAreas.kind, 'room')),
+    ]);
+    const cmp = (a: string, b: string) => a.localeCompare(b, 'de', { numeric: true });
+    return rows
+      .sort(
+        (a, b) =>
+          cmp(a.site, b.site) ||
+          cmp(a.building, b.building) ||
+          a.floorPosition - b.floorPosition ||
+          a.floorCreated.getTime() - b.floorCreated.getTime() ||
+          cmp(a.name, b.name),
+      )
+      .map(({ floorPosition: _p, floorCreated: _c, ...r }) => ({
+        ...r,
+        room: r.x === null || r.y === null ? null : (rooms.find((a) => a.floorId === r.floorId && pointInPolygon([r.x!, r.y!], a.points as PlanPoint[]))?.name ?? null),
+      }));
+  }
+
+  /** Rack in der Liste anlegen: im Stockwerk unter «Noch zu platzieren» (ohne Lage, Entscheid vom 04.12.2026) */
+  async createRack(floorId: string, details: RackDetails) {
+    const problems = rackProblems(details);
+    if (problems.length) throw new BadRequestException(problems.join('; '));
+    return this.db.transaction(async (tx) => {
+      const [floor] = await tx.select().from(planFloors).where(eq(planFloors.id, floorId)).for('update').limit(1);
+      if (!floor) throw new NotFoundException('Stockwerk nicht gefunden');
+      await this.assertRackName(tx, floorId, details.name);
+      const [rack] = await tx
+        .insert(planRacks)
+        .values({ ...details, id: crypto.randomUUID(), floorId, x: null, y: null, rotation: 0 })
+        .returning({ id: planRacks.id, name: planRacks.name });
+      await tx.update(planFloors).set({ contentUpdatedAt: new Date() }).where(eq(planFloors.id, floorId));
+      return rack!;
+    });
+  }
+
+  /** Rack in der Liste ändern; mit anderem Stockwerk steht es dort wieder unter «Noch zu platzieren» */
+  async updateRack(id: string, details: RackDetails, floorId?: string) {
+    const problems = rackProblems(details);
+    if (problems.length) throw new BadRequestException(problems.join('; '));
+    return this.db.transaction(async (tx) => {
+      const [rack] = await tx.select().from(planRacks).where(eq(planRacks.id, id)).for('update').limit(1);
+      if (!rack) throw new NotFoundException('Rack nicht gefunden');
+      const target = floorId ?? rack.floorId;
+      let position: { x: number | null; y: number | null; rotation: number } = { x: rack.x, y: rack.y, rotation: rack.rotation };
+      if (target !== rack.floorId) {
+        const [floor] = await tx.select({ id: planFloors.id }).from(planFloors).where(eq(planFloors.id, target)).for('update').limit(1);
+        if (!floor) throw new NotFoundException('Stockwerk nicht gefunden');
+        position = { x: null, y: null, rotation: 0 };
+      }
+      await this.assertRackName(tx, target, details.name, id);
+      const [updated] = await tx
+        .update(planRacks)
+        .set({ ...details, floorId: target, ...position })
+        .where(eq(planRacks.id, id))
+        .returning({ id: planRacks.id, name: planRacks.name });
+      // Beide Stockwerke gelten als geändert: ein gleichzeitiges Bearbeiten im Plan überschreibt nicht still
+      await tx.update(planFloors).set({ contentUpdatedAt: new Date() }).where(inArray(planFloors.id, [...new Set([rack.floorId, target])]));
+      return updated!;
+    });
+  }
+
+  async deleteRack(id: string) {
+    await this.db.transaction(async (tx) => {
+      const [rack] = await tx.delete(planRacks).where(eq(planRacks.id, id)).returning({ floorId: planRacks.floorId });
+      if (!rack) throw new NotFoundException('Rack nicht gefunden');
+      await tx.update(planFloors).set({ contentUpdatedAt: new Date() }).where(eq(planFloors.id, rack.floorId));
+    });
+  }
+
+  private async assertRackName(tx: Pick<Db, 'select'>, floorId: string, name: string, exceptId?: string) {
+    const [other] = await tx
+      .select({ id: planRacks.id })
+      .from(planRacks)
+      .where(and(eq(planRacks.floorId, floorId), sql`lower(${planRacks.name}) = ${name.trim().toLowerCase()}`, exceptId ? ne(planRacks.id, exceptId) : undefined))
+      .limit(1);
+    if (other) throw new ConflictException('Dieses Rack gibt es im Stockwerk schon');
   }
 
   /* ---------- Hilfen ---------- */

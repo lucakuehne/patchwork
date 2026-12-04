@@ -908,6 +908,42 @@ export const planAreas = pgTable(
   ],
 );
 
+/** Racks eines Stockwerks (Entscheid vom 04.12.2026): Lage im Plan und Angaben; Masse in mm, Gewichte in kg */
+export const planRacks = pgTable(
+  'plan_racks',
+  {
+    id: uuid('id').primaryKey(),
+    floorId: uuid('floor_id')
+      .notNull()
+      .references(() => planFloors.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    kind: text('kind').notNull().default('server'),
+    units: integer('units').notNull().default(42),
+    /** Höheneinheit 1 unten («bottom») oder oben («top») */
+    numbering: text('numbering').notNull().default('bottom'),
+    outerWidth: integer('outer_width').notNull(),
+    outerDepth: integer('outer_depth').notNull(),
+    outerHeight: integer('outer_height').notNull(),
+    innerWidth: integer('inner_width'),
+    innerDepth: integer('inner_depth'),
+    innerHeight: integer('inner_height'),
+    weight: doublePrecision('weight'),
+    maxWeight: doublePrecision('max_weight'),
+    airflow: text('airflow').notNull().default('frontToBack'),
+    /** Mitte in Metern und Drehung in Grad (Vorderseite vor dem Drehen unten) */
+    // Lage in Metern; ohne Lage «noch zu platzieren» (Entscheid vom 04.12.2026)
+    x: doublePrecision('x'),
+    y: doublePrecision('y'),
+    rotation: doublePrecision('rotation').notNull().default(0),
+  },
+  (t) => [
+    index('plan_racks_floor_idx').on(t.floorId),
+    // Ein Name je Stockwerk, Gross-/Kleinschreibung egal
+    uniqueIndex('plan_racks_floor_name_uq').on(t.floorId, sql`lower(${t.name})`),
+  ],
+);
+
 export const planLabels = pgTable(
   'plan_labels',
   {

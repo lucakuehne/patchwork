@@ -21,6 +21,7 @@ import {
   type AuditArea,
   planBuildings,
   planFloors,
+  planRacks,
   planSites,
 } from '../db/schema';
 import { byKey, parseItemRef, type ItemKey } from '../items/item-ref';
@@ -153,6 +154,17 @@ export class AuditService {
           .where(eq(planFloors.id, id))
           .limit(1);
         return row ? { label: `${row.site} · ${row.building} · ${row.floor}`, itemId: null } : null;
+      }
+      case 'planRack': {
+        const [row] = await this.db
+          .select({ site: planSites.name, building: planBuildings.name, floor: planFloors.name, rack: planRacks.name })
+          .from(planRacks)
+          .innerJoin(planFloors, eq(planFloors.id, planRacks.floorId))
+          .innerJoin(planBuildings, eq(planBuildings.id, planFloors.buildingId))
+          .innerJoin(planSites, eq(planSites.id, planBuildings.siteId))
+          .where(eq(planRacks.id, id))
+          .limit(1);
+        return row ? { label: `${row.site} · ${row.building} · ${row.floor} · ${row.rack}`, itemId: null } : null;
       }
       default:
         return this.named(spec.target, id);

@@ -16,8 +16,8 @@ const RIGHTS: { key: Permission; label: string; hint: string }[] = [
   { key: 'inbox', label: 'Eingang sehen und bearbeiten', hint: 'Vorgänge ohne Typ, Mails importieren' },
   { key: 'incident', label: 'Störungen sehen und bearbeiten', hint: 'Liste, Board und Vorgänge vom Typ Störung' },
   { key: 'task', label: 'Aufgaben sehen und bearbeiten', hint: 'Liste, Board, wiederkehrende Aufgaben' },
-  { key: 'plansView', label: 'Pläne ansehen', hint: 'Standorte, Gebäude, Stockwerke und Räume; suchen, messen, drucken' },
-  { key: 'plansEdit', label: 'Pläne bearbeiten', hint: 'Anlegen, zeichnen, löschen; schliesst «Pläne ansehen» ein' },
+  { key: 'plansView', label: 'Infrastruktur ansehen', hint: 'Pläne (Standorte, Gebäude, Stockwerke, Räume; suchen, messen, drucken) und Racks' },
+  { key: 'plansEdit', label: 'Infrastruktur bearbeiten', hint: 'Pläne und Racks anlegen, ändern, löschen; schliesst «Infrastruktur ansehen» ein' },
   { key: 'reports', label: 'Auswertungen', hint: 'Kennzahlen, Diagramme, Export als CSV und PDF' },
   { key: 'admin', label: 'Verwaltung', hint: 'Alles unter Verwaltung (auch Benutzer und Rechte), Hinweise oben, im Namen schreiben, Antworten simulieren' },
 ];
@@ -37,7 +37,7 @@ onMounted(async () => {
   }
 });
 
-/** «Pläne bearbeiten» schliesst «Pläne ansehen» ein */
+/** «Infrastruktur bearbeiten» schliesst «Infrastruktur ansehen» ein */
 function toggle(key: Permission, on: boolean) {
   if (!it.value) return;
   const set = new Set(it.value);
@@ -113,7 +113,7 @@ async function save() {
     <div v-if="it" class="row">
       <button class="btn btn-primary" type="button" :disabled="saving || missingArea || !dirty" @click="save">Speichern</button>
       <span v-if="missingArea" class="error-text small">
-        Die IT braucht mindestens eines dieser Rechte: Eingang, Störungen, Aufgaben oder Pläne ansehen.
+        Die IT braucht mindestens eines dieser Rechte: Eingang, Störungen, Aufgaben oder Infrastruktur ansehen.
       </span>
       <span v-else-if="dirty" class="unsaved small">Ungespeicherte Änderungen</span>
     </div>

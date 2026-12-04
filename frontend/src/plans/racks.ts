@@ -1,0 +1,63 @@
+import { RACK_AIRFLOW_LABELS, RACK_DEFAULTS, RACK_KIND_LABELS, RACK_NUMBERING_LABELS, isPlaced, pointInPolygon } from './geometry';
+import type { PlanArea, PlanRack } from '../types';
+
+/** Angaben eines Racks ohne Lage: so bearbeitet sie die Liste der Racks (Entscheid vom 04.12.2026) */
+export type PlanRackDetails = Omit<PlanRack, 'id' | 'x' | 'y' | 'rotation'>;
+
+export const rackDetails = (r: PlanRackDetails): PlanRackDetails => ({
+  name: r.name,
+  description: r.description,
+  kind: r.kind,
+  units: r.units,
+  numbering: r.numbering,
+  outerWidth: r.outerWidth,
+  outerDepth: r.outerDepth,
+  outerHeight: r.outerHeight,
+  innerWidth: r.innerWidth,
+  innerDepth: r.innerDepth,
+  innerHeight: r.innerHeight,
+  weight: r.weight,
+  maxWeight: r.maxWeight,
+  airflow: r.airflow,
+});
+
+export const newRackDetails = (name = ''): PlanRackDetails => ({ name, ...RACK_DEFAULTS });
+
+/** Masse «600 × 1000 × 2000 mm»; fehlt eines, «–» an seiner Stelle; fehlen alle, null */
+export function formatDimensions(w: number | null, d: number | null, h: number | null): string | null {
+  if (w === null && d === null && h === null) return null;
+  return `${[w, d, h].map((v) => (v === null ? '–' : String(v))).join(' × ')} mm`;
+}
+/** Gewicht «85 kg» bzw. «12,5 kg», auf zwei Stellen gerundet */
+export const formatKg = (v: number | null) => (v === null ? null : `${String(Math.round(v * 100) / 100).replace('.', ',')} kg`);
+
+/** Probleme der Innenmasse: innen grösser als aussen */
+export function rackInnerProblems(r: PlanRackDetails): string[] {
+  const pairs: [string, number | null, number][] = [
+    ['Breite', r.innerWidth, r.outerWidth],
+    ['Tiefe', r.innerDepth, r.outerDepth],
+    ['Höhe', r.innerHeight, r.outerHeight],
+  ];
+  return pairs.filter(([, inner, outer]) => inner !== null && inner > outer).map(([what]) => `${what} innen grösser als aussen`);
+}
+
+/** Angaben zum Ansehen: Bezeichnung und Wert, ohne leere */
+export function rackFacts(r: PlanRackDetails): { label: string; value: string }[] {
+  const facts: { label: string; value: string | null }[] = [
+    { label: 'Typ', value: RACK_KIND_LABELS[r.kind] },
+    { label: 'Höheneinheiten', value: `${r.units} HE` },
+    { label: 'Nummerierung', value: RACK_NUMBERING_LABELS[r.numbering] },
+    { label: 'Aussen (B × T × H)', value: formatDimensions(r.outerWidth, r.outerDepth, r.outerHeight) },
+    { label: 'Innen (B × T × H)', value: formatDimensions(r.innerWidth, r.innerDepth, r.innerHeight) },
+    { label: 'Gewicht', value: formatKg(r.weight) },
+    { label: 'Maximalgewicht', value: formatKg(r.maxWeight) },
+    { label: 'Luftstrom', value: RACK_AIRFLOW_LABELS[r.airflow] },
+  ];
+  return facts.filter((f): f is { label: string; value: string } => f.value !== null);
+}
+
+/** Raum eines Racks: der Raum, in dem seine Mitte liegt (wie in der Liste) */
+export function rackRoom(r: Pick<PlanRack, 'x' | 'y'>, areas: PlanArea[]): PlanArea | null {
+  if (!isPlaced(r)) return null;
+  return areas.find((a) => a.kind === 'room' && pointInPolygon([r.x, r.y], a.points)) ?? null;
+}

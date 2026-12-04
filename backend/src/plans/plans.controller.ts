@@ -22,15 +22,17 @@ import { RequirePermission } from '../auth/auth.decorators';
 import { ZodPipe } from '../common/zod.pipe';
 import type { UploadedFile as UploadedFileData } from '../items/items.service';
 import { StorageService } from '../storage/storage.service';
-import { floorContentSchema, nodeNameSchema, PLAN_IMAGE_MAX_BYTES, PLAN_IMAGE_TYPES } from './plan-content';
+import { floorContentSchema, nodeNameSchema, PLAN_IMAGE_MAX_BYTES, PLAN_IMAGE_TYPES, rackDetailsSchema } from './plan-content';
 import { PlansService } from './plans.service';
 
 const searchSchema = z.object({ q: z.string().trim().min(1, 'Suchtext fehlt').max(100) });
+const rackUpdateSchema = rackDetailsSchema.extend({ floorId: z.uuid().optional() });
 const orderSchema = z.object({ ids: z.array(z.uuid()).max(500) });
 type Name = z.infer<typeof nodeNameSchema>;
 
 /**
- * Pläne (Entscheid vom 20.11.2026): Ansehen mit dem Recht «Pläne ansehen», ändern mit «Pläne bearbeiten». Standorte,
+ * Infrastruktur: Pläne (Entscheid vom 20.11.2026) und Racks (04.12.2026). Ansehen mit dem Recht «Infrastruktur
+ * ansehen», ändern mit «Infrastruktur bearbeiten». Standorte,
  * Gebäude und Stockwerke ändern sich sofort, den Inhalt eines Stockwerks speichert das Bearbeiten auf einmal.
  */
 @Controller('plans')
@@ -56,6 +58,36 @@ export class PlansController {
   @Get('floors/:id')
   floor(@Param('id', ParseUUIDPipe) id: string) {
     return this.plans.floor(id);
+  }
+
+  /** Alle Racks mit Standort, Gebäude, Stockwerk und Raum (Reiter «Racks») */
+  @RequirePermission('plansView')
+  @Get('racks')
+  racks() {
+    return this.plans.racks();
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', (c) => `Rack «${String(c.body.name).trim()}» angelegt`, { target: 'planFloor' })
+  @Post('floors/:id/racks')
+  createRack(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(rackDetailsSchema)) body: z.infer<typeof rackDetailsSchema>) {
+    return this.plans.createRack(id, body);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Rack geändert', { target: 'planRack' })
+  @Put('racks/:id')
+  updateRack(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(rackUpdateSchema)) body: z.infer<typeof rackUpdateSchema>) {
+    const { floorId, ...details } = body;
+    return this.plans.updateRack(id, details, floorId);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Rack gelöscht', { target: 'planRack' })
+  @Delete('racks/:id')
+  @HttpCode(204)
+  deleteRack(@Param('id', ParseUUIDPipe) id: string) {
+    return this.plans.deleteRack(id);
   }
 
   /** Bild des Plans; die Adresse trägt einen Teil des Schlüssels, darum darf der Browser es behalten */

@@ -1,6 +1,7 @@
 import { computed, reactive, watch } from 'vue';
 import { api } from '../api';
 import { useToast } from '../stores/toast';
+import { rackInnerProblems } from './racks';
 import type {
   PlanArea,
   PlanAreaKind,
@@ -11,6 +12,7 @@ import type {
   PlanOpening,
   PlanOpeningKind,
   PlanPillar,
+  PlanRack,
   PlanPoint,
   PlanWall,
 } from '../types';
@@ -23,7 +25,9 @@ import {
   dist,
   duplicateNames,
   focusBounds,
+  isPlaced,
   growOutline,
+  RACK_DEFAULTS,
   normalizeRing,
   openingFrame,
   outsideOutline,
@@ -36,13 +40,14 @@ import {
 } from './geometry';
 
 /**
- * Bearbeiten eines Stockwerks (Pläne, Entscheide vom 20.11.2026): Umriss, Flächen, Wände, Säulen, Türen, Fenster und
+ * Bearbeiten eines Stockwerks (Pläne, Entscheide vom 20.11.2026): Umriss, Flächen, Wände, Säulen, Türen, Racks und
  * Beschriftungen. Änderungen gelten erst mit «Speichern», «Verwerfen» nimmt alles seit «Bearbeiten» zurück. Der Umriss
  * umschliesst immer alles: Flächen lassen ihn wachsen, alles andere muss in ihm liegen.
  */
-export type PlanTool = 'select' | 'outline' | 'area' | 'wall' | 'pillar' | 'door' | 'window' | 'label' | 'measure' | 'scale';
+/** Werkzeuge; Fenster gibt es seit 04.12.2026 nicht mehr, dafür Racks */
+export type PlanTool = 'select' | 'outline' | 'area' | 'wall' | 'pillar' | 'door' | 'rack' | 'label' | 'measure' | 'scale';
 /** «walls»: mehrere Wände auf einmal (Shift+Klick), dann in «ids» */
-export type PlanSelectionKind = 'outline' | 'area' | 'wall' | 'walls' | 'pillar' | 'opening' | 'label';
+export type PlanSelectionKind = 'outline' | 'area' | 'wall' | 'walls' | 'pillar' | 'opening' | 'rack' | 'label';
 export interface PlanSelection {
   kind: PlanSelectionKind;
   id: string;
@@ -58,6 +63,7 @@ export interface FloorContent {
   walls: PlanWall[];
   pillars: PlanPillar[];
   openings: PlanOpening[];
+  racks: PlanRack[];
   labels: PlanLabel[];
   plan: EditablePlan | null;
   /** Sichtbare Ebenen, gespeichert für alle mit «Speichern» */
@@ -86,6 +92,7 @@ const clone = (c: FloorContent): FloorContent => ({
   walls: c.walls.map((w) => ({ ...w, a: [w.a[0], w.a[1]], b: [w.b[0], w.b[1]] })),
   pillars: c.pillars.map((p) => ({ ...p })),
   openings: c.openings.map((o) => ({ ...o })),
+  racks: c.racks.map((r) => ({ ...r })),
   labels: c.labels.map((l) => ({ ...l })),
   plan: c.plan ? { ...c.plan } : null,
   layers: { ...c.layers },
@@ -122,12 +129,14 @@ export function usePlanEditor() {
       alongSide: 'center' as AlongSide,
       pillarShape: 'rect' as 'rect' | 'round',
       pillarSize: DEFAULT_PILLAR_SIZE,
-      doorKind: 'door' as Exclude<PlanOpeningKind, 'window'>,
+      doorKind: 'door' as PlanOpeningKind,
       widths: { ...OPENING_DEFAULT_WIDTH } as Record<PlanOpeningKind, number>,
       /** Zweiflüglige Tür: Breite der beiden Flügel (zusammen die Breite der Tür) */
       leaves: [0.8, 0.8] as [number, number],
     },
-    /** Tür oder Fenster unter dem Zeiger, bevor man klickt */
+    /** Rack aus «Noch zu platzieren», das das Werkzeug «Rack» gerade setzt (sonst legt es ein neues an) */
+    placeRackId: null as string | null,
+    /** Tür unter dem Zeiger, bevor man klickt */
     openingPreview: null as OpeningDraft | null,
     /** Umriss beim Ziehen einer Ecke: umschliesst nicht mehr alles */
     outlineInvalid: false,
@@ -153,7 +162,9 @@ export function usePlanEditor() {
 
   const editing = computed(() => state.draft !== null);
   const content = computed<FloorContent | null>(() => state.draft ?? state.floor);
-  const dirty = computed(() => !!state.floor && !!state.draft && fingerprint(state.draft) !== fingerprint(state.floor));
+  /** Gespeicherter Inhalt zum Vergleich: nur der Inhalt wie im Entwurf, ohne Name, Weg und Stand des Stockwerks */
+  const savedPrint = computed(() => (state.floor ? fingerprint(clone(state.floor)) : ''));
+  const dirty = computed(() => !!state.floor && !!state.draft && fingerprint(state.draft) !== savedPrint.value);
   /** Ausschnitt «Ganzes Stockwerk»: der Umriss, ohne Umriss der Plan (auch für den Druck) */
   const bounds = computed(() => (content.value ? focusBounds(content.value, content.value.plan) : null));
   /** Sichtbare Ebenen: beim Bearbeiten die des Entwurfs (werden gespeichert), sonst die vorübergehenden */
@@ -169,6 +180,7 @@ export function usePlanEditor() {
     return content.value.walls.filter((w) => sel.ids?.includes(w.id));
   });
   const selectedPillar = pick('pillar', (c) => c.pillars);
+  const selectedRack = pick('rack', (c) => c.racks);
   const selectedOpening = pick('opening', (c) => c.openings);
   const selectedLabel = pick('label', (c) => c.labels);
   const outlineSelected = computed(() => state.selection?.kind === 'outline' && !!content.value?.outline);
@@ -181,6 +193,10 @@ export function usePlanEditor() {
     if (unnamed) list.push(unnamed === 1 ? 'Ein Raum hat keinen Namen' : `${unnamed} Räume haben keinen Namen`);
     const dups = duplicateNames(c.areas.map((a) => a.name));
     if (dups.length) list.push(`Diese Namen gibt es im Stockwerk doppelt: «${dups.join('», «')}»`);
+    const rackDups = duplicateNames(c.racks.map((r) => r.name));
+    if (c.racks.some((r) => !r.name.trim())) list.push('Ein Rack hat keinen Namen');
+    if (rackDups.length) list.push(`Diese Racks gibt es im Stockwerk doppelt: «${rackDups.join('», «')}»`);
+    for (const r of c.racks) list.push(...rackInnerProblems(r).map((p) => `Rack «${r.name}»: ${p}`));
     return list;
   });
 
@@ -195,6 +211,7 @@ export function usePlanEditor() {
     state.outlineInvalid = false;
     state.snapHint = null;
     state.confirmDelete = false;
+    state.placeRackId = null;
   }
 
   /* ---------- Rückgängig und Wiederholen ---------- */
@@ -305,7 +322,7 @@ export function usePlanEditor() {
     if (!c) return false;
     if (sel.kind === 'outline') return !!c.outline;
     if (sel.kind === 'walls') return !!sel.ids?.every((id) => c.walls.some((w) => w.id === id));
-    const list = { area: c.areas, wall: c.walls, pillar: c.pillars, opening: c.openings, label: c.labels }[sel.kind];
+    const list = { area: c.areas, wall: c.walls, pillar: c.pillars, opening: c.openings, rack: c.racks, label: c.labels }[sel.kind];
     return list.some((x) => x.id === sel.id);
   }
 
@@ -337,6 +354,7 @@ export function usePlanEditor() {
         walls: draft.walls,
         pillars: draft.pillars,
         openings: draft.openings,
+        racks: draft.racks.map((r) => ({ ...r, name: r.name.trim(), description: r.description.trim() })),
         labels: draft.labels.map((l) => ({ id: l.id, text: l.text.trim(), x: l.x, y: l.y })),
         layers: draft.layers,
         plan: plan
@@ -381,7 +399,7 @@ export function usePlanEditor() {
     select('walls', undefined, ids);
   }
 
-  /** Wände, Säulen, Türen, Fenster und Beschriftungen gehen erst mit einem Umriss */
+  /** Wände, Säulen, Türen, Racks und Beschriftungen gehen erst mit einem Umriss */
   function outlineOrHint(): PlanPoint[] | null {
     const outline = state.draft?.outline ?? null;
     if (!outline) toast.error(NEED_OUTLINE);
@@ -522,7 +540,7 @@ export function usePlanEditor() {
     state.options.wallThickness = meters;
   }
 
-  /** Stand von Wänden vor dem Ziehen, mit ihren Türen und Fenstern */
+  /** Stand von Wänden vor dem Ziehen, mit ihren Türen */
   function wallsSnapshot(ids: string[]) {
     const d = state.draft;
     return {
@@ -532,7 +550,7 @@ export function usePlanEditor() {
   }
   type WallsSnapshot = ReturnType<typeof wallsSnapshot>;
 
-  /** Türen und Fenster folgen ihrer Wand: vom Stand vor dem Ziehen auf die neue Lage; passt eine nicht mehr, fällt sie weg */
+  /** Türen folgen ihrer Wand: vom Stand vor dem Ziehen auf die neue Lage; passt eine nicht mehr, fällt sie weg */
   function refitOpenings(snapshot: WallsSnapshot) {
     const d = state.draft;
     if (!d) return;
@@ -556,7 +574,7 @@ export function usePlanEditor() {
     const changed = d.walls.filter((w) => ids.includes(w.id));
     if (changed.every((w) => segmentInPolygon(w.a, w.b, d.outline!))) {
       const lost = snapshot.openings.filter((o) => !d.openings.some((x) => x.id === o.id)).length;
-      if (lost) toast.error(lost === 1 ? 'Eine Tür bzw. ein Fenster passte nicht mehr in die Wand und fiel weg.' : `${lost} Türen bzw. Fenster passten nicht mehr in die Wand und fielen weg.`);
+      if (lost) toast.error(lost === 1 ? 'Eine Tür passte nicht mehr in die Wand und fiel weg.' : `${lost} Türen passten nicht mehr in die Wand und fielen weg.`);
       return true;
     }
     for (const w of changed) {
@@ -569,7 +587,7 @@ export function usePlanEditor() {
     return false;
   }
 
-  /* ---------- Säulen, Türen, Fenster, Beschriftungen ---------- */
+  /* ---------- Säulen, Türen, Racks, Beschriftungen ---------- */
 
   function addPillar(p: PlanPoint) {
     const d = state.draft;
@@ -586,6 +604,53 @@ export function usePlanEditor() {
     d.pillars.push(pillar);
     select('pillar', pillar.id);
   }
+
+  /**
+   * Rack an diese Stelle (Raster und Andocken rechnet die Zeichenfläche): das gewählte aus «Noch zu platzieren» oder ein
+   * neues ohne Namen (gleich eintippen) mit den Vorgaben
+   */
+  function addRack(p: PlanPoint) {
+    const d = state.draft;
+    const outline = outlineOrHint();
+    if (!d || !outline) return;
+    if (!pointInPolygon(p, outline)) {
+      toast.error('Das Rack muss im Umriss liegen.');
+      return;
+    }
+    const waiting = state.placeRackId ? d.racks.find((r) => r.id === state.placeRackId) : undefined;
+    const rack: PlanRack = waiting ?? { id: newId(), name: '', ...RACK_DEFAULTS, x: null, y: null, rotation: 0 };
+    rack.x = p[0];
+    rack.y = p[1];
+    if (!waiting) d.racks.push(rack);
+    state.placeRackId = null;
+    state.tool = 'select';
+    state.cursor = null;
+    select('rack', rack.id);
+  }
+
+  /** Rack aus «Noch zu platzieren» setzen: das Werkzeug «Rack» setzt dann dieses (Entscheid vom 04.12.2026) */
+  function startPlacing(id: string) {
+    if (!state.draft?.racks.some((r) => r.id === id)) return;
+    if (!outlineOrHint()) return;
+    resetTools();
+    state.tool = 'rack';
+    state.placeRackId = id;
+  }
+
+  /** Gewähltes Rack aus dem Plan nehmen: es bleibt und steht wieder unter «Noch zu platzieren» */
+  function unplaceRack() {
+    const rack = selectedRack.value;
+    if (!editing.value || !rack) return;
+    rack.x = null;
+    rack.y = null;
+  }
+
+  /** Racks ohne Lage, nach Namen */
+  const unplacedRacks = computed(() =>
+    (content.value?.racks ?? []).filter((r) => !isPlaced(r)).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })),
+  );
+  /** Rack, das gerade platziert wird */
+  const placingRack = computed(() => (state.placeRackId ? (state.draft?.racks.find((r) => r.id === state.placeRackId) ?? null) : null));
 
   function addOpening() {
     const d = state.draft;
@@ -628,7 +693,7 @@ export function usePlanEditor() {
   /** Kann der Umriss weg? Nur, wenn sonst nichts im Stockwerk ist */
   const outlineDeletable = computed(() => {
     const c = content.value;
-    return !!c && !c.areas.length && !c.walls.length && !c.pillars.length && !c.labels.length;
+    return !!c && !c.areas.length && !c.walls.length && !c.pillars.length && !c.labels.length && !c.racks.length;
   });
 
   function deleteSelected() {
@@ -653,6 +718,9 @@ export function usePlanEditor() {
         d.openings = d.openings.filter((o) => !ids.includes(o.wallId));
         break;
       }
+      case 'rack':
+        d.racks = d.racks.filter((r) => r.id !== sel.id);
+        break;
       case 'pillar':
         d.pillars = d.pillars.filter((p) => p.id !== sel.id);
         break;
@@ -711,6 +779,7 @@ export function usePlanEditor() {
     selectedWall,
     selectedWalls,
     selectedPillar,
+    selectedRack,
     selectedOpening,
     selectedLabel,
     outlineSelected,
@@ -742,6 +811,11 @@ export function usePlanEditor() {
     refitOpenings,
     commitWalls,
     addPillar,
+    addRack,
+    startPlacing,
+    unplaceRack,
+    unplacedRacks,
+    placingRack,
     addOpening,
     addLabel,
     commitPoint,

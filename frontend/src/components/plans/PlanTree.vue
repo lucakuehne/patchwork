@@ -6,14 +6,17 @@ import type { PlanTreeSite } from '../../types';
 import ModalDialog from '../ModalDialog.vue';
 
 /**
- * Baum der Pläne (Entscheid vom 20.11.2026): Standort → Gebäude → Stockwerk, auf- und zuklappbar. Admins legen
+ * Baum der Pläne (Entscheid vom 20.11.2026): Standort → Gebäude → Stockwerk → Räume (seit 04.12.2026, zu Beginn
+ * zugeklappt; ein Klick zeigt den Raum im Plan), auf- und zuklappbar. Admins legen
  * jederzeit an, benennen um und löschen (mit Rückfrage, die nennt, was wegfällt); Stockwerke ordnen sie durch Ziehen
  * (oberstes zuoberst). Das gilt sofort, ohne «Speichern».
  */
-const props = defineProps<{ tree: PlanTreeSite[]; selectedFloorId: string | null; canEdit: boolean }>();
+const props = defineProps<{ tree: PlanTreeSite[]; selectedFloorId: string | null; selectedRoomId?: string | null; canEdit: boolean }>();
 const emit = defineEmits<{
   /** Stockwerk öffnen */
   select: [floorId: string];
+  /** Raum im Plan zeigen */
+  selectRoom: [floorId: string, roomId: string];
   /** Baum geändert; «open»: dieses Stockwerk öffnen (neu angelegt), «removed»: gelöschte Stockwerke */
   changed: [change: { open?: string; removed?: string[] }];
 }>();
@@ -22,9 +25,11 @@ type Kind = 'site' | 'building' | 'floor';
 const KIND_LABELS: Record<Kind, string> = { site: 'Standort', building: 'Gebäude', floor: 'Stockwerk' };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/* Auf- und zuklappen: alles offen, bis man zuklappt */
+/* Auf- und zuklappen: Standorte und Gebäude offen, bis man zuklappt; die Räume eines Stockwerks zu, bis man aufklappt */
 const collapsed = reactive(new Set<string>());
 const toggle = (id: string) => (collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id));
+const openFloors = reactive(new Set<string>());
+const toggleFloor = (id: string) => (openFloors.has(id) ? openFloors.delete(id) : openFloors.add(id));
 watch(
   () => props.selectedFloorId,
   (id) => {
@@ -262,6 +267,18 @@ const empty = computed(() => props.tree.length === 0);
                   @dragend="onDragEnd"
                 >
                   <span v-if="canEdit" class="grip" title="Ziehen, um die Reihenfolge zu ändern" aria-hidden="true">⋮⋮</span>
+                  <button
+                    v-if="floor.rooms.length"
+                    class="twisty"
+                    :class="{ closed: !openFloors.has(floor.id) }"
+                    type="button"
+                    :aria-expanded="openFloors.has(floor.id)"
+                    :aria-label="`Räume von ${floor.name} ${openFloors.has(floor.id) ? 'zuklappen' : 'aufklappen'}`"
+                    @click="toggleFloor(floor.id)"
+                  >
+                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+                  </button>
+                  <span v-else class="twisty-space" aria-hidden="true" />
                   <svg class="node-icon" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M2 5.5L8 2.5l6 3-6 3zM2 9l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
                   </svg>
@@ -276,6 +293,16 @@ const empty = computed(() => props.tree.length === 0);
                     </button>
                   </span>
                 </div>
+                <ul v-if="openFloors.has(floor.id) && floor.rooms.length" class="rooms" role="group">
+                  <li v-for="room in floor.rooms" :key="room.id" role="treeitem" :aria-selected="room.id === selectedRoomId">
+                    <div class="node room" :class="{ active: room.id === selectedRoomId }">
+                      <svg class="node-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <rect x="2.5" y="3.5" width="11" height="9" fill="none" stroke="currentColor" stroke-width="1.3" />
+                      </svg>
+                      <button class="node-label" type="button" :data-room="room.id" @click="emit('selectRoom', floor.id, room.id)">{{ room.name }}</button>
+                    </div>
+                  </li>
+                </ul>
               </li>
               <li v-if="!building.floors.length" class="faint small none">Noch kein Stockwerk</li>
             </ul>
@@ -311,7 +338,7 @@ const empty = computed(() => props.tree.length === 0);
 
     <ModalDialog v-if="deleteDialog" :title="`${KIND_LABELS[deleteDialog.kind]} löschen`" @close="deleteDialog = null">
       <p class="delete-text">
-        {{ KIND_LABELS[deleteDialog.kind] }} «{{ deleteDialog.name }}» löschen? Dabei fallen {{ deleteDialog.summary }} weg, samt Plänen.
+        {{ KIND_LABELS[deleteDialog.kind] }} «{{ deleteDialog.name }}» löschen? Dabei fallen {{ deleteDialog.summary }} weg, samt Plänen und Racks.
         Das lässt sich nicht rückgängig machen.
       </p>
       <div v-if="deleteError" class="error-box">{{ deleteError }}</div>
@@ -408,6 +435,27 @@ const empty = computed(() => props.tree.length === 0);
 }
 .node.floor.dragging {
   opacity: 0.4;
+}
+.twisty-space {
+  width: 22px;
+  flex: none;
+}
+.tree ul.rooms {
+  margin-left: 30px;
+}
+.node.room {
+  min-height: 26px;
+}
+.node.room .node-label {
+  font-size: 13px;
+  padding: 3px 4px;
+}
+.node.room.active {
+  background: var(--accent-soft);
+}
+.node.room.active .node-label {
+  color: var(--accent);
+  font-weight: 600;
 }
 .node.floor.drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
