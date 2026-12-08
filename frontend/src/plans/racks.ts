@@ -2,9 +2,10 @@ import {
   RACK_AIRFLOW_LABELS,
   RACK_DEFAULTS,
   RACK_HINGE_LABELS,
-  RACK_KIND_LABELS,
+  RACK_MOUNTING_LABELS,
   RACK_NUMBERING_LABELS,
-  isOpenRack,
+  RACK_SIDE_KEYS,
+  RACK_SIDE_LABELS,
   isPlaced,
   pointInPolygon,
 } from './geometry';
@@ -22,7 +23,7 @@ export const rackDetails = (r: PlanRackDetails): PlanRackDetails => ({
 
 /** Technische Angaben (Entscheid vom 08.12.2026): bei einem Rack mit Modell kommen sie vom Modell */
 export const rackSpec = (r: PlanRackSpec): PlanRackSpec => ({
-  kind: r.kind,
+  mounting: r.mounting,
   units: r.units,
   numbering: r.numbering,
   outerWidth: r.outerWidth,
@@ -34,16 +35,19 @@ export const rackSpec = (r: PlanRackSpec): PlanRackSpec => ({
   weight: r.weight,
   maxWeight: r.maxWeight,
   airflow: r.airflow,
-  frontDoor: r.frontDoor,
+  frontSide: r.frontSide,
   frontHinge: r.frontHinge,
-  backDoor: r.backDoor,
+  backSide: r.backSide,
   backHinge: r.backHinge,
+  leftSide: r.leftSide,
+  leftHinge: r.leftHinge,
+  rightSide: r.rightSide,
+  rightHinge: r.rightHinge,
 });
 
-/** Tür einer Seite in Worten: «einflüglig, Anschlag rechts», «zweiflüglig» oder «keine» */
-export function doorText(door: PlanRack['frontDoor'], hinge: PlanRack['frontHinge']): string {
-  if (door === 'single') return `einflüglig, ${RACK_HINGE_LABELS[hinge]}`;
-  return door === 'double' ? 'zweiflüglig' : 'keine';
+/** Seite in Worten: «Tür einflüglig, Anschlag rechts», «Tür zweiflüglig», «Wand» oder «Offen» */
+export function sideText(side: PlanRack['frontSide'], hinge: PlanRack['frontHinge']): string {
+  return side === 'single' ? `${RACK_SIDE_LABELS.single}, ${RACK_HINGE_LABELS[hinge]}` : RACK_SIDE_LABELS[side];
 }
 
 export const newRackDetails = (name = ''): PlanRackDetails => ({ name, ...RACK_DEFAULTS });
@@ -79,17 +83,15 @@ export function rackInnerProblems(r: PlanRackSpec): string[] {
 export function rackFacts(r: PlanRackSpec, model: string | null = null): { label: string; value: string }[] {
   const facts: { label: string; value: string | null }[] = [
     { label: 'Modell', value: model },
-    { label: 'Typ', value: RACK_KIND_LABELS[r.kind] },
+    { label: 'Montage', value: RACK_MOUNTING_LABELS[r.mounting] },
     { label: 'Höheneinheiten', value: `${r.units} HE` },
     { label: 'Nummerierung', value: RACK_NUMBERING_LABELS[r.numbering] },
     { label: 'Aussen (B × T × H)', value: formatDimensions(r.outerWidth, r.outerDepth, r.outerHeight) },
     { label: 'Innen (B × T × H)', value: formatDimensions(r.innerWidth, r.innerDepth, r.innerHeight) },
-    { label: 'Gewicht', value: formatKg(r.weight) },
+    { label: 'Eigengewicht', value: formatKg(r.weight) },
     { label: 'Maximalgewicht', value: formatKg(r.maxWeight) },
     { label: 'Luftstrom', value: RACK_AIRFLOW_LABELS[r.airflow] },
-    // Türen nur bei geschlossenen Racks
-    { label: 'Tür vorne', value: isOpenRack(r.kind) ? null : doorText(r.frontDoor, r.frontHinge) },
-    { label: 'Tür hinten', value: isOpenRack(r.kind) ? null : doorText(r.backDoor, r.backHinge) },
+    ...RACK_SIDE_KEYS.map((s) => ({ label: s.label, value: sideText(r[s.side], r[s.hinge]) })),
   ];
   return facts.filter((f): f is { label: string; value: string } => f.value !== null);
 }

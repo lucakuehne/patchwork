@@ -1145,20 +1145,22 @@ export interface PlanPillar {
 }
 /** Türen und Öffnungen; Fenster gibt es seit 04.12.2026 nicht mehr */
 export type PlanOpeningKind = 'door' | 'double' | 'opening';
-/** Racks (Entscheid vom 04.12.2026) */
-export type PlanRackKind = 'server' | 'network' | 'wall' | 'open2' | 'open4' | 'other';
+/** Racks (Entscheide vom 04.12. und 08.12.2026): am Boden oder an der Wand montiert */
+export type PlanRackMounting = 'floor' | 'wall';
 export type PlanRackAirflow = 'frontToBack' | 'backToFront' | 'leftToRight' | 'rightToLeft' | 'bottomToTop' | 'none';
-/** Tür eines Racks vorne bzw. hinten; Anschlag einer einflügligen Tür, gesehen von vorne vor dieser Seite */
-export type PlanRackDoor = 'none' | 'single' | 'double';
+/** Seite eines Racks (vorne, hinten, links, rechts): offen, Wand oder Tür; Anschlag einer einflügligen Tür, gesehen von
+ * aussen vor dieser Seite */
+export type PlanRackSide = 'open' | 'wall' | 'single' | 'double';
 export type PlanRackHinge = 'left' | 'right';
-/** Rack: Mitte in Metern (ohne Lage noch zu platzieren), Drehung in Grad (Vorderseite vor dem Drehen unten); Masse in mm, Gewichte in kg */
+/** Rack: Mitte in Metern (ohne Lage noch zu platzieren), Drehung in Grad (Vorderseite vor dem Drehen unten); Masse in mm,
+ * Eigen- und Maximalgewicht in kg */
 export interface PlanRack {
   id: string;
   name: string;
   description: string;
   /** Modell (Entscheid vom 08.12.2026): mit Modell sind die technischen Angaben die des Modells */
   modelId: string | null;
-  kind: PlanRackKind;
+  mounting: PlanRackMounting;
   units: number;
   numbering: 'bottom' | 'top';
   outerWidth: number;
@@ -1170,10 +1172,14 @@ export interface PlanRack {
   weight: number | null;
   maxWeight: number | null;
   airflow: PlanRackAirflow;
-  frontDoor: PlanRackDoor;
+  frontSide: PlanRackSide;
   frontHinge: PlanRackHinge;
-  backDoor: PlanRackDoor;
+  backSide: PlanRackSide;
   backHinge: PlanRackHinge;
+  leftSide: PlanRackSide;
+  leftHinge: PlanRackHinge;
+  rightSide: PlanRackSide;
+  rightHinge: PlanRackHinge;
   /** Lage in Metern; null: noch zu platzieren (Entscheid vom 04.12.2026) */
   x: number | null;
   y: number | null;

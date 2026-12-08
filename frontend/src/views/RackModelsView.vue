@@ -5,7 +5,7 @@ import { api, errorMessage } from '../api';
 import ModalDialog from '../components/ModalDialog.vue';
 import InfraTabs from '../components/plans/InfraTabs.vue';
 import RackSpecFields from '../components/plans/RackSpecFields.vue';
-import { RACK_DEFAULTS, RACK_KIND_LABELS } from '../plans/geometry';
+import { RACK_DEFAULTS, RACK_MOUNTING_LABELS } from '../plans/geometry';
 import { formatDimensions, modelLabel, rackFacts, rackInnerProblems, rackSpec } from '../plans/racks';
 import { useSession } from '../stores/session';
 import { useToast } from '../stores/toast';
@@ -50,7 +50,7 @@ const shown = computed(() => {
   return models.value.filter((m) => {
     if (filterManufacturer.value && m.manufacturerId !== filterManufacturer.value) return false;
     if (!q) return true;
-    return [m.manufacturer, m.name, m.articleNumber, RACK_KIND_LABELS[m.kind]].some((text) => text.toLowerCase().includes(q));
+    return [m.manufacturer, m.name, m.articleNumber, RACK_MOUNTING_LABELS[m.mounting]].some((text) => text.toLowerCase().includes(q));
   });
 });
 const countText = computed(() => {
@@ -179,7 +179,7 @@ async function saveForm() {
             <tr>
               <th>Hersteller</th>
               <th>Bezeichnung</th>
-              <th>Typ</th>
+              <th>Montage</th>
               <th class="num">HE</th>
               <th>Aussen (B × T × H)</th>
               <th class="num">Racks</th>
@@ -192,7 +192,7 @@ async function saveForm() {
                 <button class="name-btn" type="button" @click.stop="detailId = m.id">{{ m.name }}</button>
                 <div v-if="m.articleNumber" class="faint small">{{ m.articleNumber }}</div>
               </td>
-              <td>{{ RACK_KIND_LABELS[m.kind] }}</td>
+              <td>{{ RACK_MOUNTING_LABELS[m.mounting] }}</td>
               <td class="num">{{ m.units }}</td>
               <td class="dims">{{ formatDimensions(m.outerWidth, m.outerDepth, m.outerHeight) }}</td>
               <td class="num">{{ m.rackCount }}</td>

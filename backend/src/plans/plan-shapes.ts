@@ -68,20 +68,19 @@ export interface PlanLayers {
 }
 export const DEFAULT_LAYERS: PlanLayers = { plan: true, areas: true, structure: true, labels: true };
 
-/** Racks (Entscheid vom 04.12.2026): Typ, Nummerierung der Höheneinheiten, Luftstrom */
-export const RACK_KINDS = ['server', 'network', 'wall', 'open2', 'open4', 'other'] as const;
-export type RackKind = (typeof RACK_KINDS)[number];
+/** Racks (Entscheide vom 04.12. und 08.12.2026): Montage (am Boden oder an der Wand), Nummerierung, Luftstrom */
+export const RACK_MOUNTINGS = ['floor', 'wall'] as const;
+export type RackMounting = (typeof RACK_MOUNTINGS)[number];
 export const RACK_NUMBERINGS = ['bottom', 'top'] as const;
 export const RACK_AIRFLOWS = ['frontToBack', 'backToFront', 'leftToRight', 'rightToLeft', 'bottomToTop', 'none'] as const;
 export type RackAirflow = (typeof RACK_AIRFLOWS)[number];
-/** Türen eines Racks vorne und hinten (Entscheid vom 04.12.2026): keine, einflüglig (mit Anschlag) oder zweiflüglig */
-export const RACK_DOORS = ['none', 'single', 'double'] as const;
-export type RackDoor = (typeof RACK_DOORS)[number];
-/** Anschlag einer einflügligen Tür, gesehen von vorne vor dieser Seite des Racks */
+/** Seiten eines Racks vorne, hinten, links und rechts (Entscheid vom 08.12.2026): offen, Wand oder Tür (einflüglig mit
+ * Anschlag, zweiflüglig) */
+export const RACK_SIDES = ['open', 'wall', 'single', 'double'] as const;
+export type RackSide = (typeof RACK_SIDES)[number];
+/** Anschlag einer einflügligen Tür, gesehen von aussen vor dieser Seite des Racks */
 export const RACK_HINGES = ['left', 'right'] as const;
 export type RackHinge = (typeof RACK_HINGES)[number];
-/** Offene Racks haben keine Türen */
-export const OPEN_RACK_KINDS: readonly RackKind[] = ['open2', 'open4'];
 /** Rack im Plan: Mitte in Metern, Drehung in Grad; Masse in mm, Gewichte in kg (freiwillig null) */
 export interface PlanRack {
   id: string;
@@ -89,7 +88,7 @@ export interface PlanRack {
   description: string;
   /** Modell (Entscheid vom 08.12.2026); mit Modell kommen die technischen Angaben vom Modell */
   modelId: string | null;
-  kind: RackKind;
+  mounting: RackMounting;
   units: number;
   numbering: 'bottom' | 'top';
   outerWidth: number;
@@ -101,10 +100,14 @@ export interface PlanRack {
   weight: number | null;
   maxWeight: number | null;
   airflow: RackAirflow;
-  frontDoor: RackDoor;
+  frontSide: RackSide;
   frontHinge: RackHinge;
-  backDoor: RackDoor;
+  backSide: RackSide;
   backHinge: RackHinge;
+  leftSide: RackSide;
+  leftHinge: RackHinge;
+  rightSide: RackSide;
+  rightHinge: RackHinge;
   /** Lage in Metern; null: noch zu platzieren */
   x: number | null;
   y: number | null;

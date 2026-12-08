@@ -21,14 +21,25 @@ describe('Racks: Angaben', () => {
   });
 
   it('Angaben zum Ansehen ohne leere', () => {
-    expect(rackFacts(rack).map((f) => f.label)).toEqual(['Typ', 'Höheneinheiten', 'Nummerierung', 'Aussen (B × T × H)', 'Luftstrom', 'Tür vorne', 'Tür hinten']);
-    // Türen in Worten; offene Racks ohne Türen
-    const doors = rackFacts({ ...rack, frontDoor: 'single', frontHinge: 'left', backDoor: 'double' });
-    expect(doors.filter((f) => f.label.startsWith('Tür')).map((f) => f.value)).toEqual(['einflüglig, Anschlag links', 'zweiflüglig']);
-    expect(rackFacts(rack).find((f) => f.label === 'Tür vorne')?.value).toBe('keine');
-    expect(rackFacts({ ...rack, kind: 'open4' }).some((f) => f.label.startsWith('Tür'))).toBe(false);
+    expect(rackFacts(rack).map((f) => f.label)).toEqual([
+      'Montage',
+      'Höheneinheiten',
+      'Nummerierung',
+      'Aussen (B × T × H)',
+      'Luftstrom',
+      'Vorne',
+      'Hinten',
+      'Links',
+      'Rechts',
+    ]);
+    expect(rackFacts(rack)[0]?.value).toBe('Bodenstehend');
+    // Seiten in Worten (Entscheid vom 08.12.2026)
+    const sides = rackFacts({ ...rack, mounting: 'wall', frontSide: 'single', frontHinge: 'left', backSide: 'double', leftSide: 'open' });
+    expect(sides.slice(-4).map((f) => f.value)).toEqual(['Tür einflüglig, Anschlag links', 'Tür zweiflüglig', 'Offen', 'Wand']);
+    expect(sides[0]?.value).toBe('Wandmontage');
     const full = rackFacts({ ...rack, innerWidth: 500, weight: 120, maxWeight: 1000 });
     expect(full.find((f) => f.label === 'Innen (B × T × H)')?.value).toBe('500 × – × – mm');
+    expect(full.find((f) => f.label === 'Eigengewicht')?.value).toBe('120 kg');
     expect(full.find((f) => f.label === 'Maximalgewicht')?.value).toBe('1000 kg');
   });
 
@@ -59,26 +70,26 @@ describe('Racks: Modelle (Entscheid vom 08.12.2026)', () => {
     name: 'NetShelter SX',
     articleNumber: 'AR3100',
     rackCount: 0,
-    ...rackSpec({ ...RACK_DEFAULTS, kind: 'network', units: 24, outerWidth: 800, frontDoor: 'single', frontHinge: 'left' }),
+    ...rackSpec({ ...RACK_DEFAULTS, mounting: 'wall', units: 24, outerWidth: 800, frontSide: 'double', leftSide: 'open' }),
   };
 
   it('ein Modell wählen übernimmt alle technischen Angaben, Name und Beschreibung bleiben', () => {
     const r = { ...newRackDetails('Core'), description: 'oben', weight: 80 };
     chooseModel(r, model);
-    expect(r).toMatchObject({ name: 'Core', description: 'oben', modelId: 'm1', kind: 'network', units: 24, outerWidth: 800, weight: null, frontDoor: 'single', frontHinge: 'left' });
+    expect(r).toMatchObject({ name: 'Core', description: 'oben', modelId: 'm1', mounting: 'wall', units: 24, outerWidth: 800, weight: null, frontSide: 'double', leftSide: 'open' });
   });
 
   it('ohne Modell bleiben die übernommenen Werte und sind wieder frei', () => {
     const r = newRackDetails('Core');
     chooseModel(r, model);
     chooseModel(r, null);
-    expect(r).toMatchObject({ modelId: null, kind: 'network', units: 24 });
+    expect(r).toMatchObject({ modelId: null, mounting: 'wall', units: 24 });
   });
 
   it('Angaben: «Modell» zuerst; technische Angaben ohne Name, Beschreibung, Modell', () => {
     expect(rackFacts(rack, modelLabel(model))[0]).toEqual({ label: 'Modell', value: 'APC NetShelter SX' });
     expect(rackFacts(rack).some((f) => f.label === 'Modell')).toBe(false);
     expect(Object.keys(rackSpec(rack))).not.toContain('modelId');
-    expect(Object.keys(rackSpec(rack))).toHaveLength(16);
+    expect(Object.keys(rackSpec(rack))).toHaveLength(20);
   });
 });

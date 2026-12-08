@@ -2386,18 +2386,19 @@ await step('plaene', async () => {
   await page.waitForFunction(() => document.activeElement?.id === 'plan-rack-name');
   await page.locator('.details .error-text', { hasText: 'Ein Rack braucht einen Namen' }).waitFor();
   await page.locator('#plan-rack-name').fill('Core');
-  await page.locator('#plan-rack-kind').selectOption('network');
+  if ((await page.locator('#plan-rack-mounting').inputValue()) !== 'floor') throw new Error('Rack nicht bodenstehend');
+  await page.locator('#plan-rack-mounting').selectOption('wall');
   await page.locator('#plan-rack-units').fill('24');
   await page.locator('#plan-rack-airflow').selectOption('leftToRight');
-  // Türen: bei offenen Racks ausgeblendet; vorne einflüglig mit Anschlag links, hinten zweiflüglig
-  await page.locator('#plan-rack-kind').selectOption('open4');
-  if (await page.locator('#plan-rack-front-door').count()) throw new Error('Türen bei offenem Rack sichtbar');
-  await page.locator('#plan-rack-kind').selectOption('network');
-  if ((await page.locator('#plan-rack-front-door').inputValue()) !== 'none') throw new Error('Tür vorne nicht «Keine»');
-  await page.locator('#plan-rack-front-door').selectOption('single');
+  // Seiten (Entscheid vom 08.12.2026): Vorgabe vorne und hinten Tür, links und rechts Wand
+  const sideValues = () => Promise.all(['front', 'back', 'left', 'right'].map((s) => page.locator(`#plan-rack-${s}-side`).inputValue()));
+  if ((await sideValues()).join() !== 'single,single,wall,wall') throw new Error(`Seiten: ${await sideValues()}`);
+  // Vorne einflüglig mit Anschlag links, hinten zweiflüglig, links offen, rechts einflüglig
   await page.getByLabel('Anschlag der Tür vorne').selectOption('left');
-  await page.locator('#plan-rack-back-door').selectOption('double');
-  if ((await page.locator('.stage g.rack.selected .rack-door').count()) !== 3 || (await page.locator('.stage g.rack.selected .rack-swing').count()) !== 3) {
+  await page.locator('#plan-rack-back-side').selectOption('double');
+  await page.locator('#plan-rack-left-side').selectOption('open');
+  await page.locator('#plan-rack-right-side').selectOption('single');
+  if ((await page.locator('.stage g.rack.selected .rack-door').count()) !== 4 || (await page.locator('.stage g.rack.selected .rack-swing').count()) !== 4) {
     throw new Error('Türen des Racks nicht gezeichnet');
   }
   await page.locator('[data-field="plan-rack-inner-width"]').fill('700');
@@ -2495,6 +2496,38 @@ await step('plaene', async () => {
   await page.mouse.up();
   await toast('Der Umriss muss alles im Stockwerk umschliessen');
   if ((await outlineCorners()) < 6) throw new Error('Umriss nicht zurückgesprungen');
+
+  // Ecken einer Fläche: Kantenmitte ziehen fügt eine ein, Doppelklick entfernt sie wieder
+  await tool('Auswählen').click();
+  // Lage des Gangs messen (der Ausschnitt hat sich seit dem Zeichnen verschoben)
+  const gang = await page.locator('.stage polygon.area.k-corridor').boundingBox();
+  await page.mouse.click(gang.x + gang.width * 0.6, gang.y + gang.height / 2);
+  await page.locator('.stage polygon.area.k-corridor.selected').waitFor();
+  const corridorCorners = async () => ((await page.locator('.stage polygon.area.k-corridor').getAttribute('points')) ?? '').trim().split(/\s+/).length;
+  const cornersBefore = await corridorCorners();
+  const nearest = async (selector, [x, y]) => {
+    const boxes = await page.locator(selector).evaluateAll((els) =>
+      els.map((el) => {
+        const b = el.getBoundingClientRect();
+        return [b.x + b.width / 2, b.y + b.height / 2];
+      }),
+    );
+    return boxes.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0];
+  };
+  // Mitte der oberen Kante ein Stück nach innen ziehen
+  const mid = await nearest('.stage circle.mid-handle', [gang.x + gang.width / 2, gang.y]);
+  const drop = [mid[0], gang.y + gang.height * 0.4];
+  await page.mouse.move(...mid);
+  await page.mouse.down();
+  await page.mouse.move(...drop, { steps: 6 });
+  await page.mouse.up();
+  if ((await corridorCorners()) !== cornersBefore + 1) throw new Error(`Kantenmitte fügt keine Ecke ein: ${await corridorCorners()} Ecken`);
+  await page.mouse.dblclick(...(await nearest('.stage circle.handle', drop)));
+  if ((await corridorCorners()) !== cornersBefore) throw new Error(`Doppelklick entfernt die Ecke nicht: ${await corridorCorners()} Ecken`);
+  // Wieder den Umriss wählen wie vor diesem Schritt
+  await tool('Umriss').click();
+  await page.locator('.details h2', { hasText: 'Umriss' }).waitFor();
+
   await page.getByRole('button', { name: 'Speichern' }).click();
   await toast('Gespeichert');
   await tree.locator('.node.floor', { hasText: '1. OG' }).locator('.count', { hasText: '2 Räume' }).waitFor();
@@ -2533,10 +2566,23 @@ await step('plaene', async () => {
   }
   // Rack beim Ansehen: anklicken zeigt die Angaben
   await page.getByRole('button', { name: 'Ganzes Stockwerk zeigen' }).click();
-  await page.locator('.stage g.rack').click();
+  // In die Mitte des Korpus klicken (dort liegt der Name): mit Türen an mehreren Seiten liegt die Mitte der ganzen Gruppe daneben
+  const body = await page.locator('.stage g.rack .rack-body').boundingBox();
+  await page.mouse.click(body.x + body.width / 2, body.y + body.height / 2);
   await page.locator('.details h2', { hasText: 'Core' }).waitFor();
   const rackFacts = await page.locator('.details .facts').innerText();
-  for (const text of ['Sitzungszimmer Pilatus', 'Netzwerkschrank', '24 HE', 'HE 1 unten', '600 × 1000 × 2000 mm', 'Links → rechts', 'einflüglig, Anschlag links', 'zweiflüglig']) {
+  for (const text of [
+    'Sitzungszimmer Pilatus',
+    'Wandmontage',
+    '24 HE',
+    'HE 1 unten',
+    '600 × 1000 × 2000 mm',
+    'Links → rechts',
+    'Tür einflüglig, Anschlag links',
+    'Tür zweiflüglig',
+    'Offen',
+    'Tür einflüglig, Anschlag rechts',
+  ]) {
     if (!rackFacts.includes(text)) throw new Error(`Angaben des Racks ohne «${text}»: ${rackFacts}`);
   }
   if (!(await page.getByRole('link', { name: 'In der Liste der Racks' }).count())) throw new Error('Verweis auf die Liste der Racks fehlt');
@@ -2675,7 +2721,7 @@ await step('racks', async () => {
   const core = page.locator('tr[data-rack]', { hasText: 'Core' });
   await core.waitFor();
   const coreText = await core.innerText();
-  for (const text of ['Netzwerkschrank', '24', 'Hauptsitz · Gebäude A · 1. OG · Sitzungszimmer Pilatus']) {
+  for (const text of ['Wandmontage', '24', 'Hauptsitz · Gebäude A · 1. OG · Sitzungszimmer Pilatus']) {
     if (!coreText.includes(text)) throw new Error(`Zeile ohne «${text}»: ${coreText}`);
   }
   // Anlegen: Standort und Gebäude vorgewählt (es gibt nur je eines), Stockwerk wählen; doppelter Name gemeldet
@@ -2695,7 +2741,7 @@ await step('racks', async () => {
   await toast('Rack «Server 1» angelegt');
   await dialog.locator('.head h2', { hasText: 'Server 1' }).waitFor();
   const facts = await dialog.locator('.facts').innerText();
-  for (const text of ['Serverschrank', '47 HE', '600 × 1200 × 2000 mm', '120 kg', '1000 kg', 'Vorne → hinten']) {
+  for (const text of ['Bodenstehend', '47 HE', '600 × 1200 × 2000 mm', 'Eigengewicht', '120 kg', '1000 kg', 'Vorne → hinten']) {
     if (!facts.includes(text)) throw new Error(`Angaben ohne «${text}»: ${facts}`);
   }
   await dialog.locator('.detail', { hasText: 'Hauptsitz · Gebäude A · 1. OG · noch nicht platziert' }).waitFor();
@@ -2820,14 +2866,15 @@ await step('modelle', async () => {
   await dialog.locator('[data-field="model-form-outer-depth"]').fill('1070');
   await dialog.locator('[data-field="model-form-outer-height"]').fill('1991');
   await dialog.locator('#model-form-max-weight').fill('1360');
-  await dialog.locator('#model-form-front-door').selectOption('single');
-  await dialog.locator('#model-form-back-door').selectOption('double');
+  await dialog.locator('#model-form-weight').fill('120');
+  await dialog.locator('#model-form-back-side').selectOption('double');
+  await dialog.locator('#model-form-left-side').selectOption('open');
   await shot('145-modell-anlegen');
   await dialog.getByRole('button', { name: 'Anlegen' }).click();
   await toast('Modell «APC NetShelter SX 42U» angelegt');
   await dialog.locator('.head h2', { hasText: 'APC NetShelter SX 42U' }).waitFor();
   const modelFacts = await dialog.locator('.facts').innerText();
-  for (const text of ['AR3100', 'Serverschrank', '42 HE', '600 × 1070 × 1991 mm', '1360 kg', 'einflüglig, Anschlag rechts', 'zweiflüglig']) {
+  for (const text of ['AR3100', 'Bodenstehend', '42 HE', '600 × 1070 × 1991 mm', 'Eigengewicht', '120 kg', '1360 kg', 'Tür einflüglig, Anschlag rechts', 'Tür zweiflüglig', 'Offen', 'Wand']) {
     if (!modelFacts.includes(text)) throw new Error(`Angaben des Modells ohne «${text}»: ${modelFacts}`);
   }
   await dialog.getByRole('button', { name: 'Schliessen' }).click();

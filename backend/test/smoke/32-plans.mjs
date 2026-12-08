@@ -276,7 +276,7 @@ await step('Infrastruktur: Racks im Plan; Vorgaben, Namen eindeutig im Stockwerk
         ...rack,
         description: '',
         modelId: null,
-        kind: 'server',
+        mounting: 'floor',
         units: 42,
         numbering: 'bottom',
         innerWidth: null,
@@ -285,23 +285,27 @@ await step('Infrastruktur: Racks im Plan; Vorgaben, Namen eindeutig im Stockwerk
         weight: null,
         maxWeight: null,
         airflow: 'frontToBack',
-        frontDoor: 'none',
+        frontSide: 'single',
         frontHinge: 'right',
-        backDoor: 'none',
+        backSide: 'single',
         backHinge: 'right',
+        leftSide: 'wall',
+        leftHinge: 'right',
+        rightSide: 'wall',
+        rightHinge: 'right',
         rotation: 0,
       },
     ],
     'Rack mit Vorgaben',
   );
   // Alle Angaben, gedreht
-  const full = { ...floor.racks[0], description: 'Core', kind: 'network', units: 24, numbering: 'top', innerWidth: 550, weight: 85.5, maxWeight: 500, airflow: 'leftToRight', rotation: 90, frontDoor: 'single', frontHinge: 'left', backDoor: 'double' };
+  const full = { ...floor.racks[0], description: 'Core', mounting: 'wall', units: 24, numbering: 'top', innerWidth: 550, weight: 85.5, maxWeight: 500, airflow: 'leftToRight', rotation: 90, frontSide: 'single', frontHinge: 'left', backSide: 'double', leftSide: 'open', rightSide: 'single', rightHinge: 'left' };
   await saveContent(og, { ...editable(floor), racks: [full] });
   assert.deepEqual((await api('GET', `/plans/floors/${og}`)).racks, [full], 'alle Angaben gespeichert');
-  // Offene Racks haben keine Türen, unbekannte Arten gehen nicht
+  // Unbekannte Montage, Seiten und Anschläge gehen nicht
   const fresh = editable(await api('GET', `/plans/floors/${og}`));
-  assert.match((await saveContent(og, { ...fresh, racks: [{ ...full, kind: 'open2' }] }, { expect: [400] })).message, /offenes Rack hat keine Türen/);
-  await saveContent(og, { ...fresh, racks: [{ ...full, frontDoor: 'falt' }] }, { expect: [400] });
+  await saveContent(og, { ...fresh, racks: [{ ...full, mounting: 'decke' }] }, { expect: [400] });
+  await saveContent(og, { ...fresh, racks: [{ ...full, leftSide: 'falt' }] }, { expect: [400] });
   await saveContent(og, { ...fresh, racks: [{ ...full, backHinge: 'oben' }] }, { expect: [400] });
   assert.equal((await api('GET', `/plans/search?q=${encodeURIComponent(`rack ${RUN}`)}`)).length, 0, 'Racks nicht in der Suche');
 });
@@ -315,8 +319,8 @@ await step('Infrastruktur: Liste der Racks mit Ort und Raum; anlegen unter «Noc
     [[`Rack ${RUN}`, og, '1. OG', 'Gebäude Nord', `Säntis ${RUN}`, 24]],
     'Ort und Raum (in dem die Mitte liegt)',
   );
-  const details = { name: 'Core', kind: 'network', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 85.5, maxWeight: 500, backDoor: 'double' };
-  assert.match((await api('POST', `/plans/floors/${og}/racks`, { ...details, kind: 'open4' }, { expect: [400] })).message, /offenes Rack hat keine Türen/);
+  const details = { name: 'Core', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 85.5, maxWeight: 500, backSide: 'double' };
+  await api('POST', `/plans/floors/${og}/racks`, { ...details, rightSide: 'none' }, { expect: [400] });
   await api('POST', `/plans/floors/${uuid()}/racks`, details, { expect: [404] });
   assert.match((await api('POST', `/plans/floors/${og}/racks`, { ...details, innerWidth: 900 }, { expect: [400] })).message, /Breite innen grösser als aussen/);
   // Wer den Plan gerade bearbeitet, überschreibt das neue Rack nicht still
@@ -327,7 +331,7 @@ await step('Infrastruktur: Liste der Racks mit Ort und Raum; anlegen unter «Noc
   // Neu aus der Liste: ohne Lage, also «Noch zu platzieren», mit den Vorgaben
   let floor = await api('GET', `/plans/floors/${og}`);
   let core = floor.racks.find((r) => r.id === created.id);
-  assert.deepEqual([core.x, core.y, core.rotation, core.airflow, core.numbering, core.frontDoor, core.backDoor], [null, null, 0, 'frontToBack', 'bottom', 'none', 'double'], 'noch zu platzieren, Vorgaben');
+  assert.deepEqual([core.x, core.y, core.rotation, core.airflow, core.numbering, core.mounting, core.frontSide, core.backSide, core.leftSide], [null, null, 0, 'frontToBack', 'bottom', 'floor', 'single', 'double', 'wall'], 'noch zu platzieren, Vorgaben');
   assert.deepEqual([(await mine()).find((r) => r.id === created.id).room], [null], 'ohne Lage kein Raum');
   // Auch ein Stockwerk ohne Umriss nimmt Racks auf
   const ug = (await api('POST', `/plans/buildings/${buildingId}/floors`, { name: 'UG' })).id;
@@ -392,12 +396,12 @@ await step('Infrastruktur: Hersteller und Modelle; ein Rack mit Modell übernimm
   await api('PUT', `/plans/manufacturers/${uuid()}`, { name: `Y ${RUN}` }, { expect: [404] });
 
   // Modelle: Bezeichnung eindeutig je Hersteller, alle technischen Angaben eines Racks
-  const spec = { kind: 'network', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 60, maxWeight: 600, airflow: 'leftToRight', frontDoor: 'single', frontHinge: 'left', backDoor: 'double' };
+  const spec = { mounting: 'wall', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 60, maxWeight: 600, airflow: 'leftToRight', frontSide: 'single', frontHinge: 'left', backSide: 'double', leftSide: 'open', rightSide: 'open' };
   const sx = await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'NetShelter SX', articleNumber: 'AR3100' });
   assert.equal(sx.name, `APC ${RUN} NetShelter SX`);
   await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'netshelter sx' }, { expect: [409] });
   const other = await api('POST', '/plans/rack-models', { ...spec, manufacturerId: rittal.id, name: 'NetShelter SX' });
-  assert.match((await api('POST', '/plans/rack-models', { ...spec, kind: 'open2', manufacturerId: apc.id, name: 'Offen' }, { expect: [400] })).message, /offenes Rack hat keine Türen/);
+  await api('POST', '/plans/rack-models', { ...spec, mounting: 'decke', manufacturerId: apc.id, name: 'Decke' }, { expect: [400] });
   assert.match((await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'Innen', innerHeight: 1300 }, { expect: [400] })).message, /Höhe innen grösser als aussen/);
   await api('POST', '/plans/rack-models', { ...spec, manufacturerId: uuid(), name: 'Ohne Hersteller' }, { expect: [400] });
   await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: ' ' }, { expect: [400] });
@@ -407,8 +411,8 @@ await step('Infrastruktur: Hersteller und Modelle; ein Rack mit Modell übernimm
   let floor = await api('GET', `/plans/floors/${og}`);
   let rack = floor.racks.find((x) => x.id === r.id);
   assert.deepEqual(
-    [rack.modelId, rack.kind, rack.units, rack.outerWidth, rack.weight, rack.airflow, rack.frontDoor, rack.frontHinge, rack.backDoor],
-    [sx.id, 'network', 24, 800, 60, 'leftToRight', 'single', 'left', 'double'],
+    [rack.modelId, rack.mounting, rack.units, rack.outerWidth, rack.weight, rack.airflow, rack.frontSide, rack.frontHinge, rack.backSide, rack.leftSide, rack.rightSide],
+    [sx.id, 'wall', 24, 800, 60, 'leftToRight', 'single', 'left', 'double', 'open', 'open'],
     'Angaben vom Modell',
   );
   assert.match((await api('POST', `/plans/floors/${og}/racks`, { name: 'Modell 2', ...spec, modelId: uuid() }, { expect: [400] })).message, /Modell/);

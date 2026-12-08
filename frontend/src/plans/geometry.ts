@@ -10,10 +10,10 @@ import type {
   PlanPoint,
   PlanRack,
   PlacedRack,
-  PlanRackDoor,
   PlanRackHinge,
   PlanRackAirflow,
-  PlanRackKind,
+  PlanRackMounting,
+  PlanRackSide,
   PlanWall,
   PlanWallAlign,
 } from '../types';
@@ -75,15 +75,8 @@ export const OPENING_LABELS: Record<PlanOpeningKind, string> = { door: 'Tür', d
 export const WALL_ALIGN_LABELS: Record<PlanWallAlign, string> = { center: 'Mittig', left: 'Bündig', right: 'Bündig' };
 export const OPENING_DEFAULT_WIDTH: Record<PlanOpeningKind, number> = { door: 0.9, double: 1.6, opening: 1 };
 
-/* Racks (Entscheid vom 04.12.2026) */
-export const RACK_KIND_LABELS: Record<PlanRackKind, string> = {
-  server: 'Serverschrank',
-  network: 'Netzwerkschrank',
-  wall: 'Wandschrank',
-  open2: 'Offenes Rack, 2 Pfosten',
-  open4: 'Offenes Rack, 4 Pfosten',
-  other: 'Andere',
-};
+/* Racks (Entscheide vom 04.12. und 08.12.2026) */
+export const RACK_MOUNTING_LABELS: Record<PlanRackMounting, string> = { floor: 'Bodenstehend', wall: 'Wandmontage' };
 export const RACK_AIRFLOW_LABELS: Record<PlanRackAirflow, string> = {
   frontToBack: 'Vorne → hinten',
   backToFront: 'Hinten → vorne',
@@ -93,17 +86,26 @@ export const RACK_AIRFLOW_LABELS: Record<PlanRackAirflow, string> = {
   none: 'Ohne',
 };
 export const RACK_NUMBERING_LABELS: Record<PlanRack['numbering'], string> = { bottom: 'HE 1 unten', top: 'HE 1 oben' };
-/** Türen vorne und hinten (Entscheid vom 04.12.2026) */
-export const RACK_DOOR_LABELS: Record<PlanRackDoor, string> = { none: 'Keine', single: 'Einflüglig', double: 'Zweiflüglig' };
+/** Seiten vorne, hinten, links und rechts (Entscheid vom 08.12.2026) */
+export const RACK_SIDE_LABELS: Record<PlanRackSide, string> = {
+  open: 'Offen',
+  wall: 'Wand',
+  single: 'Tür einflüglig',
+  double: 'Tür zweiflüglig',
+};
 export const RACK_HINGE_LABELS: Record<PlanRackHinge, string> = { left: 'Anschlag links', right: 'Anschlag rechts' };
-/** Offene Racks haben keine Türen; die Felder dafür sind ausgeblendet */
-export const OPEN_RACK_KINDS: PlanRackKind[] = ['open2', 'open4'];
-export const isOpenRack = (kind: PlanRackKind) => OPEN_RACK_KINDS.includes(kind);
-/** Vorgaben eines neuen Racks (ohne Name und Lage) */
+/** Die vier Seiten mit ihren Feldern, in dieser Reihenfolge angezeigt */
+export const RACK_SIDE_KEYS = [
+  { key: 'front', label: 'Vorne', side: 'frontSide', hinge: 'frontHinge' },
+  { key: 'back', label: 'Hinten', side: 'backSide', hinge: 'backHinge' },
+  { key: 'left', label: 'Links', side: 'leftSide', hinge: 'leftHinge' },
+  { key: 'right', label: 'Rechts', side: 'rightSide', hinge: 'rightHinge' },
+] as const;
+/** Vorgaben eines neuen Racks (ohne Name und Lage): wie ein üblicher Serverschrank */
 export const RACK_DEFAULTS = {
   description: '',
   modelId: null as string | null,
-  kind: 'server' as PlanRackKind,
+  mounting: 'floor' as PlanRackMounting,
   units: 42,
   numbering: 'bottom' as PlanRack['numbering'],
   outerWidth: 600,
@@ -115,10 +117,14 @@ export const RACK_DEFAULTS = {
   weight: null,
   maxWeight: null,
   airflow: 'frontToBack' as PlanRackAirflow,
-  frontDoor: 'none' as PlanRackDoor,
+  frontSide: 'single' as PlanRackSide,
   frontHinge: 'right' as PlanRackHinge,
-  backDoor: 'none' as PlanRackDoor,
+  backSide: 'single' as PlanRackSide,
   backHinge: 'right' as PlanRackHinge,
+  leftSide: 'wall' as PlanRackSide,
+  leftHinge: 'right' as PlanRackHinge,
+  rightSide: 'wall' as PlanRackSide,
+  rightHinge: 'right' as PlanRackHinge,
 } satisfies Omit<PlanRack, 'id' | 'name' | 'x' | 'y' | 'rotation'>;
 
 /** Hat das Rack eine Lage im Plan? Ohne steht es unter «Noch zu platzieren» (Entscheid vom 04.12.2026) */
@@ -417,11 +423,27 @@ export function rackPolygon(r: Pick<PlacedRack, 'x' | 'y' | 'outerWidth' | 'oute
 }
 
 /**
- * Türen eines Racks im Plan: Türblätter (geöffnet, 90° nach aussen) und Bögen wie bei Raumtüren. Ohne Drehung ist vorne
- * unten (+y); von vorne gesehen ist rechts +x, von hinten gesehen −x. Ein Flügel einer zweiflügligen Tür ist halb so breit.
+ * Türen eines Racks im Plan, an allen vier Seiten (Entscheid vom 08.12.2026): Türblätter (geöffnet, 90° nach aussen) und
+ * Bögen wie bei Raumtüren; offene Seiten und Wände ohne Zeichen. Ohne Drehung ist vorne unten (+y) und links (von vorne
+ * gesehen) −x. Der Anschlag gilt von aussen vor der Seite gesehen. Ein Flügel einer zweiflügligen Tür ist halb so breit.
  */
 export function rackDoors(
-  r: Pick<PlacedRack, 'x' | 'y' | 'outerWidth' | 'outerDepth' | 'rotation' | 'frontDoor' | 'frontHinge' | 'backDoor' | 'backHinge'>,
+  r: Pick<
+    PlacedRack,
+    | 'x'
+    | 'y'
+    | 'outerWidth'
+    | 'outerDepth'
+    | 'rotation'
+    | 'frontSide'
+    | 'frontHinge'
+    | 'backSide'
+    | 'backHinge'
+    | 'leftSide'
+    | 'leftHinge'
+    | 'rightSide'
+    | 'rightHinge'
+  >,
 ): { leaves: [PlanPoint, PlanPoint][]; arcs: string[] } {
   const w = r.outerWidth / 1000;
   const d = r.outerDepth / 1000;
@@ -432,26 +454,35 @@ export function rackDoors(
   ];
   const leaves: [PlanPoint, PlanPoint][] = [];
   const arcs: string[] = [];
-  /** Flügel mit Angel bei hingeX, geschlossen bis closedX, auf der Seite y (out: Richtung nach aussen) */
-  const leaf = (hingeX: number, closedX: number, y: number, out: number) => {
-    const len = Math.abs(closedX - hingeX);
-    const hinge = world([hingeX, y]);
-    const open = world([hingeX, y + out * len]);
-    const closed = world([closedX, y]);
+  /** Flügel mit Angel bei «hinge», geschlossen bis «closed» (lokal), öffnet in Richtung «out» */
+  const leaf = (hingeAt: PlanPoint, closedAt: PlanPoint, out: PlanPoint) => {
+    const len = dist(hingeAt, closedAt);
+    const hinge = world(hingeAt);
+    const open = world([hingeAt[0] + out[0] * len, hingeAt[1] + out[1] * len]);
+    const closed = world(closedAt);
     leaves.push([hinge, open]);
     // Bogen vom offenen zum geschlossenen Ende; Drehsinn aus dem Kreuzprodukt (SVG: y nach unten)
     const cross = (open[0] - hinge[0]) * (closed[1] - hinge[1]) - (open[1] - hinge[1]) * (closed[0] - hinge[0]);
     arcs.push(`M ${open[0]} ${open[1]} A ${len} ${len} 0 0 ${cross > 0 ? 1 : 0} ${closed[0]} ${closed[1]}`);
   };
-  const side = (door: PlanRackDoor, hinge: PlanRackHinge, y: number, out: number, rightX: number) => {
-    if (door === 'single') leaf(hinge === 'right' ? rightX : -rightX, hinge === 'right' ? -rightX : rightX, y, out);
-    if (door === 'double') {
-      leaf(rightX, 0, y, out);
-      leaf(-rightX, 0, y, out);
+  /** Eine Seite mit Richtung nach aussen «out», Abstand der Seite von der Mitte und ihrer Länge */
+  const side = (kind: PlanRackSide, hinge: PlanRackHinge, out: PlanPoint, offset: number, span: number) => {
+    if (kind !== 'single' && kind !== 'double') return;
+    const center: PlanPoint = [out[0] * offset, out[1] * offset];
+    // Rechts für jemanden, der von aussen auf die Seite schaut (Blick gegen «out»)
+    const right: PlanPoint = [out[1], -out[0]];
+    const rightEnd: PlanPoint = [center[0] + (right[0] * span) / 2, center[1] + (right[1] * span) / 2];
+    const leftEnd: PlanPoint = [center[0] - (right[0] * span) / 2, center[1] - (right[1] * span) / 2];
+    if (kind === 'single') leaf(hinge === 'right' ? rightEnd : leftEnd, hinge === 'right' ? leftEnd : rightEnd, out);
+    else {
+      leaf(rightEnd, center, out);
+      leaf(leftEnd, center, out);
     }
   };
-  side(r.frontDoor, r.frontHinge, d / 2, 1, w / 2);
-  side(r.backDoor, r.backHinge, -d / 2, -1, -w / 2);
+  side(r.frontSide, r.frontHinge, [0, 1], d / 2, w);
+  side(r.backSide, r.backHinge, [0, -1], d / 2, w);
+  side(r.leftSide, r.leftHinge, [-1, 0], w / 2, d);
+  side(r.rightSide, r.rightHinge, [1, 0], w / 2, d);
   return { leaves, arcs };
 }
 

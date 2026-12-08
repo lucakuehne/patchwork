@@ -609,7 +609,8 @@ automatisch gesetzt.
   Wandschrank, offenes Rack mit 2 Pfosten, offenes Rack mit 4 Pfosten, Andere), Höheneinheiten (Vorgabe 42 HE),
   Nummerierung (HE 1 unten oder oben, Vorgabe unten), Aussenmasse in mm (Breite × Tiefe × Höhe, Vorgabe 600 × 1000 ×
   2000), Innenmasse in mm (Breite × Tiefe × Höhe), Gewicht und Maximalgewicht in kg, Luftstrom (vorne → hinten, hinten →
-  vorne, links → rechts, rechts → links, unten → oben, ohne).
+  vorne, links → rechts, rechts → links, unten → oben, ohne). Seit 08.12.2026 Montage statt Typ und Eigengewicht statt
+  Gewicht, siehe «Montage und Seiten von Racks».
 - **Reiter «Racks»:** Liste aller Racks über alle Standorte (Name, Typ, HE, Standort · Gebäude · Stockwerk · Raum,
   Gewicht und Maximalgewicht) mit Suche und Filter nach Standort, Gebäude und Stockwerk; ein Klick zeigt alle Angaben,
   «Im Plan zeigen» öffnet den Plan beim Rack. Racks lassen sich im Plan und in der Liste anlegen und ändern.
@@ -633,9 +634,11 @@ automatisch gesetzt.
     gibt). Nach dem Anlegen oder Ändern zeigt die Liste gleich die Angaben des Racks.
   - Die Suche der Liste findet Name, Beschreibung, Raum und Typ. Die Liste ist sortiert wie der Baum (Standort,
     Gebäude, Stockwerk von oben nach unten), dann nach Namen.
-  - Liegt das Gewicht über dem Maximalgewicht, erscheint nur ein Hinweis; speichern geht trotzdem.
-- **Türen eines Racks** (bestätigt am 04.12.2026): vorne und hinten je «Keine», «Einflüglig» oder «Zweiflüglig»,
-  Vorgabe «Keine» (auch für bestehende Racks).
+  - Liegt das Gewicht über dem Maximalgewicht, erscheint nur ein Hinweis; speichern geht trotzdem (seit 08.12.2026
+    entfallen).
+- **Türen eines Racks** (bestätigt am 04.12.2026, seit 08.12.2026 ersetzt durch die vier Seiten, siehe «Montage und
+  Seiten von Racks»): vorne und hinten je «Keine», «Einflüglig» oder «Zweiflüglig», Vorgabe «Keine» (auch für bestehende
+  Racks).
   - Eine einflüglige Tür hat einen Anschlag links oder rechts, gesehen von vorne vor dieser Seite des Racks. Bei einer
     zweiflügligen Tür öffnet jeder Flügel zu seiner Seite, ohne weitere Angabe.
   - Im Plan wie Raumtüren gezeichnet (Türblatt und gestrichelter Bogen ausserhalb des Racks, auch im Druck), Ebene
@@ -689,6 +692,35 @@ automatisch gesetzt.
     Aktionsprotokoll «Modell geändert (gilt für … Racks)».
 - Technisch: Tabellen `manufacturers` und `rack_models`, in `plan_racks` die Spalte `model_id` (Fremdschlüssel ohne
   Löschen); die technischen Spalten sind bei Rack und Modell gleich (`rackSpecColumns` im Schema).
+
+## Montage und Seiten von Racks, Eigengewicht (bestätigt am 08.12.2026)
+
+Gilt für Racks und Modelle gleich und ersetzt den Typ und die Türen vom 04.12.2026.
+
+- **Montage** statt Typ: «Bodenstehend» oder «Wandmontage», Vorgabe bodenstehend. Im Plan sehen beide gleich aus. In
+  den Listen der Racks und Modelle heisst die Spalte «Montage»; die Suche findet sie.
+- **Seiten:** vorne, hinten, links und rechts (nicht oben und unten) je «Offen», «Wand», «Tür einflüglig» (mit Anschlag
+  links oder rechts, gesehen von aussen vor dieser Seite) oder «Tür zweiflüglig». Eine weitere Ausführung der Tür (Glas,
+  gelocht …) gibt es vorerst nicht.
+  - Vorgabe für ein neues Rack oder Modell wie bei einem üblichen Serverschrank: vorne und hinten eine einflüglige Tür
+    mit Anschlag rechts, links und rechts Wand.
+  - Im Plan werden Türen an allen vier Seiten wie bisher gezeichnet (Türblatt und Bogen nach aussen); Wände und offene
+    Seiten nicht besonders.
+  - In den Angaben «Vorne: Tür einflüglig, Anschlag rechts», «Links: Wand» usw.
+- **Gewicht:** «Gewicht» heisst «Eigengewicht»; «Maximalgewicht» bleibt. Der Hinweis «Gewicht über dem Maximalgewicht»
+  fällt weg, weil Eigengewicht und Maximalgewicht nicht direkt vergleichbar sind.
+- **Bestehende Racks und Modelle** beim Update: Wandschrank wird Wandmontage, alles andere bodenstehend; vorne und hinten
+  bleiben die Türen, «Keine» wird «Offen»; links und rechts werden offene Racks (2 oder 4 Pfosten) «Offen», alle anderen
+  «Wand». Die Unterscheidung Server-/Netzwerkschrank und 2 oder 4 Pfosten geht verloren.
+- Technisch: Spalten `mounting`, `front_side`, `back_side`, `left_side`, `right_side` und die Anschläge `*_hinge`; die
+  Spalten `kind`, `front_door` und `back_door` fallen weg (Migrationen 0065 mit Umstellung der Daten und 0066). Das
+  Eigengewicht steht weiter in `weight`.
+
+## Ecken einer Fläche per Doppelklick entfernen (Fehler behoben am 08.12.2026)
+
+- Der Doppelklick auf eine Ecke der gewählten Fläche bzw. des Umrisses tat nichts: Beim Drücken übernimmt die
+  Zeichenfläche den Zeiger (zum Ziehen), darum kam der Doppelklick bei ihr an und nicht bei der Ecke. Jetzt wird die
+  Ecke an der Stelle des Doppelklicks gesucht. Die Prüfung im Browser fügt eine Ecke ein und entfernt sie wieder.
 
 ## Beschriftung vieleckiger Flächen (Fehler behoben am 08.12.2026)
 

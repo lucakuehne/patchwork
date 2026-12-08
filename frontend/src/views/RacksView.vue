@@ -5,7 +5,7 @@ import { api, errorMessage } from '../api';
 import ModalDialog from '../components/ModalDialog.vue';
 import InfraTabs from '../components/plans/InfraTabs.vue';
 import RackFields from '../components/plans/RackFields.vue';
-import { RACK_KIND_LABELS, isPlaced } from '../plans/geometry';
+import { RACK_MOUNTING_LABELS, isPlaced } from '../plans/geometry';
 import { formatKg, newRackDetails, rackDetails, rackFacts, rackInnerProblems, type PlanRackDetails } from '../plans/racks';
 import { useSession } from '../stores/session';
 import { useToast } from '../stores/toast';
@@ -13,7 +13,7 @@ import type { PlanRackListItem, PlanTreeSite, RackModel } from '../types';
 
 /**
  * Racks (Entscheid vom 04.12.2026): alle Racks mit Modell, Typ, Höheneinheiten, Ort (Standort · Gebäude · Stockwerk ·
- * Raum) und Gewicht; Suche und Filter nach Standort, Gebäude, Stockwerk und Hersteller (08.12.2026). Ein Klick zeigt die Angaben, «Im Plan zeigen» öffnet
+ * Raum) und Eigengewicht; Suche und Filter nach Standort, Gebäude, Stockwerk und Hersteller (08.12.2026). Ein Klick zeigt die Angaben, «Im Plan zeigen» öffnet
  * den Plan beim Rack. Mit «Infrastruktur bearbeiten» anlegen, ändern und löschen; ein neues Rack (oder eines in einem
  * anderen Stockwerk) steht im Plan unter «Noch zu platzieren». Adresse: /infrastructure/racks?rack=<id>
  */
@@ -87,7 +87,7 @@ const shown = computed(() => {
     if (onlyUnplaced.value && isPlaced(r)) return false;
     if (filterManufacturer.value && r.manufacturerId !== filterManufacturer.value) return false;
     if (!q) return true;
-    return [r.name, r.description, r.room ?? '', RACK_KIND_LABELS[r.kind], r.model ?? ''].some((text) => text.toLowerCase().includes(q));
+    return [r.name, r.description, r.room ?? '', RACK_MOUNTING_LABELS[r.mounting], r.model ?? ''].some((text) => text.toLowerCase().includes(q));
   });
 });
 const filtered = computed(() => !!(search.value.trim() || filterSite.value || onlyUnplaced.value || filterManufacturer.value));
@@ -264,10 +264,10 @@ async function saveForm() {
             <tr>
               <th>Name</th>
               <th>Modell</th>
-              <th>Typ</th>
+              <th>Montage</th>
               <th class="num">HE</th>
               <th>Ort</th>
-              <th class="num">Gewicht / max.</th>
+              <th class="num">Eigengewicht / max.</th>
             </tr>
           </thead>
           <tbody>
@@ -277,7 +277,7 @@ async function saveForm() {
                 <div v-if="r.description" class="faint small desc">{{ r.description }}</div>
               </td>
               <td :class="{ faint: !r.model }">{{ r.model ?? '–' }}</td>
-              <td>{{ RACK_KIND_LABELS[r.kind] }}</td>
+              <td>{{ RACK_MOUNTING_LABELS[r.mounting] }}</td>
               <td class="num">{{ r.units }}</td>
               <td :class="{ unplaced: !isPlaced(r) }">{{ place(r) }}</td>
               <td class="num">{{ weights(r) }}</td>

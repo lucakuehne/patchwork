@@ -123,8 +123,8 @@ describe('Inhalt eines Stockwerks', () => {
       ...parts,
     });
     const parsed = floorContentSchema.parse(content({ racks: [rack()] })).racks[0]!;
-    expect([parsed.kind, parsed.units, parsed.numbering, parsed.airflow, parsed.innerWidth, parsed.weight, parsed.rotation]).toEqual([
-      'server',
+    expect([parsed.mounting, parsed.units, parsed.numbering, parsed.airflow, parsed.innerWidth, parsed.weight, parsed.rotation]).toEqual([
+      'floor',
       42,
       'bottom',
       'frontToBack',
@@ -132,13 +132,21 @@ describe('Inhalt eines Stockwerks', () => {
       null,
       0,
     ]);
-    // Türen: Vorgabe keine; einflüglig mit Anschlag, zweiflüglig; offene Racks ohne Türen
-    expect([parsed.frontDoor, parsed.frontHinge, parsed.backDoor, parsed.backHinge]).toEqual(['none', 'right', 'none', 'right']);
-    expect(floorContentSchema.parse(content({ racks: [rack({ frontDoor: 'single', frontHinge: 'left', backDoor: 'double' })] })).racks[0]).toMatchObject({ frontDoor: 'single', frontHinge: 'left', backDoor: 'double' });
-    expect(message({ racks: [rack({ frontDoor: 'drei' })] })).toBeDefined();
-    expect(message({ racks: [rack({ frontHinge: 'oben' })] })).toBeDefined();
-    expect(message({ racks: [rack({ kind: 'open4', backDoor: 'double' })] })).toBe('Rack «Rack 1»: Ein offenes Rack hat keine Türen');
-    expect(floorContentSchema.safeParse(content({ racks: [rack({ kind: 'open2' })] })).success).toBe(true);
+    // Seiten (Entscheid vom 08.12.2026): Vorgabe vorne und hinten eine einflüglige Tür, links und rechts Wand
+    expect([parsed.frontSide, parsed.frontHinge, parsed.backSide, parsed.backHinge, parsed.leftSide, parsed.rightSide]).toEqual([
+      'single',
+      'right',
+      'single',
+      'right',
+      'wall',
+      'wall',
+    ]);
+    const sides = { mounting: 'wall', frontSide: 'double', backSide: 'open', leftSide: 'single', leftHinge: 'left', rightSide: 'open' };
+    expect(floorContentSchema.parse(content({ racks: [rack(sides)] })).racks[0]).toMatchObject(sides);
+    expect(message({ racks: [rack({ frontSide: 'drei' })] })).toBeDefined();
+    expect(message({ racks: [rack({ leftSide: 'none' })] })).toBeDefined();
+    expect(message({ racks: [rack({ rightHinge: 'oben' })] })).toBeDefined();
+    expect(message({ racks: [rack({ mounting: 'decke' })] })).toBeDefined();
     expect(message({ racks: [rack(), rack({ name: 'RACK 1' })] })).toBe('Diese Racks gibt es im Stockwerk doppelt: «Rack 1»');
     expect(message({ racks: [rack({ innerWidth: 700, innerDepth: 900 })] })).toBe('Rack «Rack 1»: Breite innen grösser als aussen');
     expect(message({ racks: [rack({ units: 61 })] })).toBe('Höheneinheiten: höchstens 60');
@@ -180,11 +188,11 @@ describe('Hersteller und Modelle (Entscheid vom 08.12.2026)', () => {
   });
 
   it('Modell: Hersteller und Bezeichnung Pflicht, alle technischen Angaben wie beim Rack', () => {
-    const parsed = rackModelSchema.parse(model({ weight: 120, frontDoor: 'single', frontHinge: 'left' }));
-    expect(parsed).toMatchObject({ articleNumber: '', kind: 'server', units: 42, weight: 120, frontDoor: 'single', frontHinge: 'left', airflow: 'frontToBack' });
+    const parsed = rackModelSchema.parse(model({ weight: 120, frontSide: 'single', frontHinge: 'left', leftSide: 'open' }));
+    expect(parsed).toMatchObject({ articleNumber: '', mounting: 'floor', units: 42, weight: 120, frontSide: 'single', frontHinge: 'left', leftSide: 'open', airflow: 'frontToBack' });
     expect(issue(rackModelSchema.safeParse(model({ name: ' ' })))).toBe('Bezeichnung fehlt');
     expect(issue(rackModelSchema.safeParse(model({ manufacturerId: 'x' })))).toBe('Hersteller fehlt');
-    expect(rackProblems(rackModelSchema.parse(model({ kind: 'open2', backDoor: 'double' })), 'Modell «X»')).toEqual(['Modell «X»: Ein offenes Rack hat keine Türen']);
+    expect(rackProblems(rackModelSchema.parse(model({ innerHeight: 2000 })), 'Modell «X»')).toEqual(['Modell «X»: Höhe innen grösser als aussen']);
   });
 
   it('technische Angaben eines Racks: ohne Name, Beschreibung, Modell und Lage', () => {
@@ -193,6 +201,6 @@ describe('Hersteller und Modelle (Entscheid vom 08.12.2026)', () => {
     expect(Object.keys(spec).sort()).toEqual([...RACK_SPEC_KEYS].sort());
     expect(spec).not.toHaveProperty('name');
     expect(spec).not.toHaveProperty('modelId');
-    expect(RACK_SPEC_KEYS).toHaveLength(16);
+    expect(RACK_SPEC_KEYS).toHaveLength(20);
   });
 });

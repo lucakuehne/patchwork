@@ -909,11 +909,13 @@ export const planAreas = pgTable(
 );
 
 /**
- * Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheid vom 08.12.2026): Typ, Höheneinheiten, Nummerierung,
- * Masse in mm, Gewichte in kg, Luftstrom und Türen. Je Aufruf neue Spalten, damit beide Tabellen eigene haben.
+ * Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheide vom 08.12.2026): Montage, Höheneinheiten,
+ * Nummerierung, Masse in mm, Eigen- und Maximalgewicht in kg, Luftstrom und die vier Seiten. Je Aufruf neue Spalten,
+ * damit beide Tabellen eigene haben.
  */
 const rackSpecColumns = () => ({
-  kind: text('kind').notNull().default('server'),
+  /** Montage: am Boden («floor») oder an der Wand («wall») */
+  mounting: text('mounting').notNull().default('floor'),
   units: integer('units').notNull().default(42),
   /** Höheneinheit 1 unten («bottom») oder oben («top») */
   numbering: text('numbering').notNull().default('bottom'),
@@ -923,14 +925,19 @@ const rackSpecColumns = () => ({
   innerWidth: integer('inner_width'),
   innerDepth: integer('inner_depth'),
   innerHeight: integer('inner_height'),
+  /** Eigengewicht */
   weight: doublePrecision('weight'),
   maxWeight: doublePrecision('max_weight'),
   airflow: text('airflow').notNull().default('frontToBack'),
-  /** Türen vorne und hinten: none, single (mit Anschlag left/right) oder double */
-  frontDoor: text('front_door').notNull().default('none'),
+  /** Seiten vorne, hinten, links und rechts: open, wall, single (mit Anschlag left/right) oder double */
+  frontSide: text('front_side').notNull().default('single'),
   frontHinge: text('front_hinge').notNull().default('right'),
-  backDoor: text('back_door').notNull().default('none'),
+  backSide: text('back_side').notNull().default('single'),
   backHinge: text('back_hinge').notNull().default('right'),
+  leftSide: text('left_side').notNull().default('wall'),
+  leftHinge: text('left_hinge').notNull().default('right'),
+  rightSide: text('right_side').notNull().default('wall'),
+  rightHinge: text('right_hinge').notNull().default('right'),
 });
 
 /** Hersteller (Entscheid vom 08.12.2026): allgemein, heute für Modelle von Racks, später auch für andere Geräte */

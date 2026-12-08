@@ -681,7 +681,9 @@ function onDblClick(e: MouseEvent) {
     finishDrawing();
     return;
   }
-  const vertex = dataOf(e.target as Element, 'vertex');
+  // Die Zeichenfläche hält den Zeiger (setPointerCapture), darum ist e.target sie selbst und nicht die Ecke
+  const hit = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+  const vertex = dataOf(hit, 'vertex');
   const shape = handleShape.value;
   if (vertex === null || !shape || shape.kind === 'wall') return;
   if (shape.points.length <= 3) {

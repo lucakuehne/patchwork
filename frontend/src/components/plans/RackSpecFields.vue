@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
-import { RACK_AIRFLOW_LABELS, RACK_DOOR_LABELS, RACK_HINGE_LABELS, RACK_KIND_LABELS, RACK_NUMBERING_LABELS, isOpenRack } from '../../plans/geometry';
+import { computed } from 'vue';
+import { RACK_AIRFLOW_LABELS, RACK_HINGE_LABELS, RACK_MOUNTING_LABELS, RACK_NUMBERING_LABELS, RACK_SIDE_KEYS, RACK_SIDE_LABELS } from '../../plans/geometry';
 import { rackInnerProblems } from '../../plans/racks';
 import type { PlanRackSpec } from '../../types';
 
 /**
- * Technische Angaben eines Racks zum Bearbeiten, bei Rack und Modell (Entscheide vom 04.12. und 08.12.2026): Typ,
- * Höheneinheiten, Nummerierung, Masse aussen und innen (mm), Gewicht und Maximalgewicht (kg), Luftstrom, Türen vorne und
- * hinten (bei offenen Racks ausgeblendet). Ändert das übergebene Objekt direkt; Zahlen gelten erst, wenn sie in den
- * Grenzen liegen.
+ * Technische Angaben eines Racks zum Bearbeiten, bei Rack und Modell (Entscheide vom 04.12. und 08.12.2026): Montage,
+ * Höheneinheiten, Nummerierung, Masse aussen und innen (mm), Eigen- und Maximalgewicht (kg), Luftstrom und die vier Seiten
+ * (offen, Wand oder Tür). Ändert das übergebene Objekt direkt; Zahlen gelten erst, wenn sie in den Grenzen liegen.
  */
 const props = defineProps<{ rack: PlanRackSpec; idPrefix: string }>();
 
@@ -50,31 +49,15 @@ const weight = optionalField('weight', 0, 100000, false);
 const maxWeight = optionalField('maxWeight', 0, 100000, false);
 
 const innerProblems = computed(() => rackInnerProblems(props.rack));
-const tooHeavy = computed(() => props.rack.weight !== null && props.rack.maxWeight !== null && props.rack.weight > props.rack.maxWeight);
 const id = (name: string) => `${props.idPrefix}-${name}`;
-
-/* Türen (Entscheid vom 04.12.2026): ein offenes Rack hat keine; beim Wechsel auf einen offenen Typ fallen sie weg */
-const open = computed(() => isOpenRack(props.rack.kind));
-watch(
-  () => props.rack.kind,
-  (kind) => {
-    if (!isOpenRack(kind)) return;
-    if (props.rack.frontDoor !== 'none') props.rack.frontDoor = 'none';
-    if (props.rack.backDoor !== 'none') props.rack.backDoor = 'none';
-  },
-);
-const sides = [
-  { key: 'front', label: 'Tür vorne', door: 'frontDoor', hinge: 'frontHinge', seen: 'von vorne gesehen' },
-  { key: 'back', label: 'Tür hinten', door: 'backDoor', hinge: 'backHinge', seen: 'von hinten gesehen' },
-] as const;
 </script>
 
 <template>
   <div class="rack-spec-fields">
     <div class="field">
-      <label :for="id('kind')">Typ</label>
-      <select :id="id('kind')" v-model="rack.kind" class="input">
-        <option v-for="(text, k) in RACK_KIND_LABELS" :key="k" :value="k">{{ text }}</option>
+      <label :for="id('mounting')">Montage</label>
+      <select :id="id('mounting')" v-model="rack.mounting" class="input">
+        <option v-for="(text, k) in RACK_MOUNTING_LABELS" :key="k" :value="k">{{ text }}</option>
       </select>
     </div>
     <div class="pair">
@@ -122,7 +105,7 @@ const sides = [
     <span v-for="p in innerProblems" :key="p" class="error-text small">{{ p }}.</span>
     <div class="pair">
       <div class="field">
-        <label :for="id('weight')">Gewicht in kg</label>
+        <label :for="id('weight')">Eigengewicht in kg</label>
         <input :id="id('weight')" v-model.number="weight" class="input" type="number" min="0" step="0.1" placeholder="freiwillig" />
       </div>
       <div class="field">
@@ -130,27 +113,31 @@ const sides = [
         <input :id="id('max-weight')" v-model.number="maxWeight" class="input" type="number" min="0" step="1" placeholder="freiwillig" />
       </div>
     </div>
-    <span v-if="tooHeavy" class="warning-text small">Das Gewicht liegt über dem Maximalgewicht.</span>
     <div class="field">
       <label :for="id('airflow')">Luftstrom</label>
       <select :id="id('airflow')" v-model="rack.airflow" class="input">
         <option v-for="(text, k) in RACK_AIRFLOW_LABELS" :key="k" :value="k">{{ text }}</option>
       </select>
     </div>
-    <div v-if="!open" class="pair">
-      <div v-for="side in sides" :key="side.key" class="field">
-        <label :for="id(`${side.key}-door`)">{{ side.label }}</label>
-        <select :id="id(`${side.key}-door`)" v-model="rack[side.door]" class="input">
-          <option v-for="(text, k) in RACK_DOOR_LABELS" :key="k" :value="k">{{ text }}</option>
+    <fieldset class="sides">
+      <legend>Seiten</legend>
+      <div v-for="side in RACK_SIDE_KEYS" :key="side.key" class="side">
+        <label :for="id(`${side.key}-side`)">{{ side.label }}</label>
+        <select :id="id(`${side.key}-side`)" v-model="rack[side.side]" class="input">
+          <option v-for="(text, k) in RACK_SIDE_LABELS" :key="k" :value="k">{{ text }}</option>
         </select>
-        <select v-if="rack[side.door] === 'single'" v-model="rack[side.hinge]" class="input" :aria-label="`Anschlag der ${side.label}`" :title="side.seen">
+        <select
+          v-if="rack[side.side] === 'single'"
+          v-model="rack[side.hinge]"
+          class="input"
+          :aria-label="`Anschlag der Tür ${side.label.toLowerCase()}`"
+          title="von aussen vor dieser Seite gesehen"
+        >
           <option v-for="(text, k) in RACK_HINGE_LABELS" :key="k" :value="k">{{ text }}</option>
         </select>
       </div>
-    </div>
-    <span v-if="!open && (rack.frontDoor === 'single' || rack.backDoor === 'single')" class="hint">
-      Anschlag gesehen von vorne vor der jeweiligen Seite.
-    </span>
+    </fieldset>
+    <span v-if="RACK_SIDE_KEYS.some((s) => rack[s.side] === 'single')" class="hint">Anschlag von aussen vor der jeweiligen Seite gesehen.</span>
   </div>
 </template>
 
@@ -204,7 +191,30 @@ const sides = [
   color: var(--text-faint);
   margin-top: -6px;
 }
-.warning-text {
-  color: var(--warning);
+.sides {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.sides legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.side label {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 </style>

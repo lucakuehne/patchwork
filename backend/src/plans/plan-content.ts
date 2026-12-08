@@ -3,12 +3,11 @@ import {
   AREA_KIND_LABELS,
   AREA_KINDS,
   OPENING_KINDS,
-  OPEN_RACK_KINDS,
   RACK_AIRFLOWS,
-  RACK_DOORS,
   RACK_HINGES,
-  RACK_KINDS,
+  RACK_MOUNTINGS,
   RACK_NUMBERINGS,
+  RACK_SIDES,
   WALL_ALIGNS,
   pointInPolygon,
   polygonArea,
@@ -92,9 +91,12 @@ const mm = (what: string) =>
 const mmOptional = (what: string) => mm(what).nullable().default(null);
 const kg = (what: string) => z.number().finite().min(0, `${what}: nicht negativ`).max(100000).nullable().default(null);
 
-/** Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheide vom 04.12. und 08.12.2026) */
+/**
+ * Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheide vom 04.12. und 08.12.2026). «weight» ist das
+ * Eigengewicht. Vorgabe wie ein üblicher Serverschrank: vorne und hinten eine einflüglige Tür, links und rechts Wand.
+ */
 export const rackSpecSchema = z.object({
-  kind: z.enum(RACK_KINDS).default('server'),
+  mounting: z.enum(RACK_MOUNTINGS).default('floor'),
   units: z.number().int().min(1, 'Höheneinheiten: mindestens 1').max(60, 'Höheneinheiten: höchstens 60').default(42),
   numbering: z.enum(RACK_NUMBERINGS).default('bottom'),
   outerWidth: mm('Breite aussen'),
@@ -103,13 +105,17 @@ export const rackSpecSchema = z.object({
   innerWidth: mmOptional('Breite innen'),
   innerDepth: mmOptional('Tiefe innen'),
   innerHeight: mmOptional('Höhe innen'),
-  weight: kg('Gewicht'),
+  weight: kg('Eigengewicht'),
   maxWeight: kg('Maximalgewicht'),
   airflow: z.enum(RACK_AIRFLOWS).default('frontToBack'),
-  frontDoor: z.enum(RACK_DOORS).default('none'),
+  frontSide: z.enum(RACK_SIDES).default('single'),
   frontHinge: z.enum(RACK_HINGES).default('right'),
-  backDoor: z.enum(RACK_DOORS).default('none'),
+  backSide: z.enum(RACK_SIDES).default('single'),
   backHinge: z.enum(RACK_HINGES).default('right'),
+  leftSide: z.enum(RACK_SIDES).default('wall'),
+  leftHinge: z.enum(RACK_HINGES).default('right'),
+  rightSide: z.enum(RACK_SIDES).default('wall'),
+  rightHinge: z.enum(RACK_HINGES).default('right'),
 });
 export type RackSpec = z.infer<typeof rackSpecSchema>;
 /** Schlüssel der technischen Angaben: Mit Modell kommen sie vom Modell */
@@ -148,16 +154,14 @@ export const rackModelSchema = rackSpecSchema.extend({
 });
 export type RackModelInput = z.infer<typeof rackModelSchema>;
 
-/** Innenmasse höchstens so gross wie die Aussenmasse; offene Racks ohne Türen. «what»: z.B. «Rack «A1»» */
+/** Innenmasse höchstens so gross wie die Aussenmasse. «what»: z.B. «Rack «A1»» */
 export function rackProblems(r: RackSpec & { name: string }, what = `Rack «${r.name}»`): string[] {
   const inner = [
     ['Breite', r.innerWidth, r.outerWidth],
     ['Tiefe', r.innerDepth, r.outerDepth],
     ['Höhe', r.innerHeight, r.outerHeight],
   ] as const;
-  const problems = inner.filter(([, i, o]) => i !== null && i > o).map(([dim]) => `${what}: ${dim} innen grösser als aussen`);
-  if (OPEN_RACK_KINDS.includes(r.kind) && (r.frontDoor !== 'none' || r.backDoor !== 'none')) problems.push(`${what}: Ein offenes Rack hat keine Türen`);
-  return problems;
+  return inner.filter(([, i, o]) => i !== null && i > o).map(([dim]) => `${what}: ${dim} innen grösser als aussen`);
 }
 
 /** Rack im Stockwerk; ohne Lage (x und y null) steht es unter «Noch zu platzieren» */

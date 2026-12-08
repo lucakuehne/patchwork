@@ -17,7 +17,7 @@ import {
   AREA_KINDS,
   ALONG_SIDE_LABELS,
   OPENING_LABELS,
-  RACK_KIND_LABELS,
+  RACK_MOUNTING_LABELS,
   areaTitle,
   doubleLeaves,
   bbox,
@@ -1065,7 +1065,7 @@ function print() {
               <div v-for="r in unplaced" :key="r.id" class="unplaced-row" :data-unplaced="r.id">
                 <button class="unplaced-name" type="button" @click="editor.select('rack', r.id)">
                   <span :class="{ unnamed: !r.name.trim() }">{{ r.name.trim() || 'Rack ohne Namen' }}</span>
-                  <span class="kind">{{ RACK_KIND_LABELS[r.kind] }} · {{ r.units }} HE</span>
+                  <span class="kind">{{ RACK_MOUNTING_LABELS[r.mounting] }} · {{ r.units }} HE</span>
                 </button>
                 <button
                   v-if="editing"
