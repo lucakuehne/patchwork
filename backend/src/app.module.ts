@@ -16,6 +16,7 @@ import { DbModule } from './db/db.module';
 import { HelpSpotController } from './helpspot/helpspot.controller';
 import { PlansController } from './plans/plans.controller';
 import { PlansService } from './plans/plans.service';
+import { RackModelsService } from './plans/rack-models.service';
 import { HelpSpotImportService } from './helpspot/helpspot-import.service';
 import { ChecklistsController } from './items/checklists.controller';
 import { ChecklistsService } from './items/checklists.service';
@@ -143,6 +144,7 @@ import { UsersService } from './users/users.service';
     UploadsService,
     HelpSpotImportService,
     PlansService,
+    RackModelsService,
   ],
 })
 export class AppModule {}

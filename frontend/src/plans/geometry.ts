@@ -102,6 +102,7 @@ export const isOpenRack = (kind: PlanRackKind) => OPEN_RACK_KINDS.includes(kind)
 /** Vorgaben eines neuen Racks (ohne Name und Lage) */
 export const RACK_DEFAULTS = {
   description: '',
+  modelId: null as string | null,
   kind: 'server' as PlanRackKind,
   units: 42,
   numbering: 'bottom' as PlanRack['numbering'],
@@ -237,6 +238,16 @@ export function floorBounds(c: FloorShapes, plan: PlanBackground | null): Box {
  */
 export function focusBounds(c: FloorShapes, plan: PlanBackground | null): Box {
   return c.outline ? floorBounds(c, null) : floorBounds(c, plan);
+}
+
+/**
+ * Ausschnitt beim Springen auf eine Fläche (Baum, Suche, Liste; Wunsch vom 08.12.2026): die Fläche füllt die Ansicht
+ * fast, rundherum nur ein schmaler Rand (15 % der längeren Seite, mindestens 75 cm)
+ */
+export function areaFocusBox(points: PlanPoint[]): Box {
+  const b = bbox(points);
+  const m = Math.max(0.75, Math.max(b.w, b.h) * 0.15);
+  return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
 }
 
 /** Ecken, an denen gezeichnete Ecken einrasten: Umriss, Flächen und Enden der Wände (ohne die gerade bearbeiteten) */
@@ -954,6 +965,72 @@ export function printScale(widthMeters: number, heightMeters: number): number {
   // In 50er-Schritten (1:50, 1:100, 1:150 …), damit der Plan die Seite fast füllt und der Massstab rund bleibt
   // (Entscheid vom 25.11.2026)
   return Math.max(PRINT_SCALE_STEP, Math.ceil(needed / PRINT_SCALE_STEP - 1e-9) * PRINT_SCALE_STEP);
+}
+
+/** Waagrechte Strecke innerhalb des Vielecks auf der Höhe y, die x enthält; null, wenn x dort draussen liegt */
+export function horizontalChord(points: PlanPoint[], x: number, y: number): [number, number] | null {
+  const xs: number[] = [];
+  points.forEach(([x1, y1], i) => {
+    const [x2, y2] = points[(i + 1) % points.length]!;
+    // halboffen, damit eine Ecke auf der Höhe y nur einmal zählt
+    if (y1 <= y !== y2 <= y) xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+  });
+  xs.sort((a, b) => a - b);
+  for (let i = 0; i + 1 < xs.length; i += 2) if (x >= xs[i]! && x <= xs[i + 1]!) return [xs[i]!, xs[i + 1]!];
+  return null;
+}
+
+/** Konvex: keine einspringende Ecke (dann liegt der Schwerpunkt sicher in der Fläche) */
+function isConvex(points: PlanPoint[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i]!;
+    const [bx, by] = points[(i + 1) % points.length]!;
+    const [cx, cy] = points[(i + 2) % points.length]!;
+    const z = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+    if (Math.abs(z) < 1e-9) continue;
+    if (sign && Math.sign(z) !== sign) return false;
+    sign = Math.sign(z);
+  }
+  return true;
+}
+
+/**
+ * Platz für Name und Grösse einer Fläche (gemeldet am 08.12.2026): Mitte und freie Breite dort. Bei konvexen Flächen der
+ * Schwerpunkt; bei Vielecken mit einspringenden Ecken (L, U …) liegt er oft daneben, dann die Stelle mit der grössten
+ * freien Breite über die Höhe der Beschriftung (bei Gleichstand nahe am Schwerpunkt).
+ */
+export function areaLabelSpot(points: PlanPoint[]): { point: PlanPoint; width: number } {
+  const c = centroid(points);
+  const box = bbox(points);
+  const half = Math.min(0.45, box.h / 4);
+  /** Breite, in der die Beschriftung mittig um p Platz hat: oben, in der Mitte und unten */
+  const room = ([x, y]: PlanPoint) => {
+    let w = Infinity;
+    for (const dy of [-half, 0, half]) {
+      const chord = horizontalChord(points, x, y + dy);
+      if (!chord) return 0;
+      w = Math.min(w, 2 * Math.min(x - chord[0], chord[1] - x));
+    }
+    return w;
+  };
+  const atCentroid = room(c);
+  if (isConvex(points)) return { point: c, width: atCentroid };
+  let best = { point: c, width: atCentroid, score: atCentroid };
+  const steps = 24;
+  for (let i = 1; i < steps; i++) {
+    for (let j = 1; j < steps; j++) {
+      const p: PlanPoint = [box.x + (box.w * i) / steps, box.y + (box.h * j) / steps];
+      const w = room(p);
+      if (!w) continue;
+      // Breite zählt; etwas Abzug für die Entfernung vom Schwerpunkt, damit die Beschriftung nicht unnötig wandert
+      const score = w - 0.05 * dist(p, c);
+      if (score > best.score) best = { point: p, width: w, score };
+    }
+  }
+  // Der Schwerpunkt bleibt, wenn er fast so viel Platz hat
+  if (atCentroid >= best.width * 0.9) return { point: c, width: atCentroid };
+  return { point: best.point, width: best.width };
 }
 
 /** Schriftgrösse des Namens in Metern: passt in die Breite der Fläche */

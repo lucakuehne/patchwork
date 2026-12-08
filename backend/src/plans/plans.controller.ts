@@ -22,8 +22,19 @@ import { RequirePermission } from '../auth/auth.decorators';
 import { ZodPipe } from '../common/zod.pipe';
 import type { UploadedFile as UploadedFileData } from '../items/items.service';
 import { StorageService } from '../storage/storage.service';
-import { floorContentSchema, nodeNameSchema, PLAN_IMAGE_MAX_BYTES, PLAN_IMAGE_TYPES, rackDetailsSchema } from './plan-content';
+import {
+  floorContentSchema,
+  manufacturerSchema,
+  nodeNameSchema,
+  PLAN_IMAGE_MAX_BYTES,
+  PLAN_IMAGE_TYPES,
+  rackDetailsSchema,
+  rackModelSchema,
+  type ManufacturerInput,
+  type RackModelInput,
+} from './plan-content';
 import { PlansService } from './plans.service';
+import { RackModelsService } from './rack-models.service';
 
 const searchSchema = z.object({ q: z.string().trim().min(1, 'Suchtext fehlt').max(100) });
 const rackUpdateSchema = rackDetailsSchema.extend({ floorId: z.uuid().optional() });
@@ -40,6 +51,7 @@ export class PlansController {
   constructor(
     private readonly plans: PlansService,
     private readonly storage: StorageService,
+    private readonly models: RackModelsService,
   ) {}
 
   @RequirePermission('plansView')
@@ -88,6 +100,67 @@ export class PlansController {
   @HttpCode(204)
   deleteRack(@Param('id', ParseUUIDPipe) id: string) {
     return this.plans.deleteRack(id);
+  }
+
+  /* ---------- Hersteller und Modelle (Entscheid vom 08.12.2026) ---------- */
+
+  @RequirePermission('plansView')
+  @Get('manufacturers')
+  manufacturers() {
+    return this.models.manufacturers();
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Hersteller angelegt', { fromResult: true })
+  @Post('manufacturers')
+  createManufacturer(@Body(new ZodPipe(manufacturerSchema)) body: ManufacturerInput) {
+    return this.models.createManufacturer(body);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Hersteller geändert', { target: 'manufacturer' })
+  @Put('manufacturers/:id')
+  updateManufacturer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(manufacturerSchema)) body: ManufacturerInput) {
+    return this.models.updateManufacturer(id, body);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Hersteller gelöscht', { target: 'manufacturer' })
+  @Delete('manufacturers/:id')
+  @HttpCode(204)
+  async deleteManufacturer(@Param('id', ParseUUIDPipe) id: string) {
+    await this.models.deleteManufacturer(id);
+  }
+
+  @RequirePermission('plansView')
+  @Get('rack-models')
+  rackModels() {
+    return this.models.models();
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Modell angelegt', { fromResult: true })
+  @Post('rack-models')
+  createRackModel(@Body(new ZodPipe(rackModelSchema)) body: RackModelInput) {
+    return this.models.createModel(body);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', (c) => {
+    const racks = (c.result as { racks?: number } | null)?.racks ?? 0;
+    return racks ? `Modell geändert (gilt für ${racks === 1 ? 'ein Rack' : `${racks} Racks`})` : 'Modell geändert';
+  }, { target: 'rackModel' })
+  @Put('rack-models/:id')
+  updateRackModel(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(rackModelSchema)) body: RackModelInput) {
+    return this.models.updateModel(id, body);
+  }
+
+  @RequirePermission('plansEdit')
+  @Audit('plans', 'Modell gelöscht', { target: 'rackModel' })
+  @Delete('rack-models/:id')
+  @HttpCode(204)
+  async deleteRackModel(@Param('id', ParseUUIDPipe) id: string) {
+    await this.models.deleteModel(id);
   }
 
   /** Bild des Plans; die Adresse trägt einen Teil des Schlüssels, darum darf der Browser es behalten */

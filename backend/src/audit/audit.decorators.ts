@@ -22,7 +22,9 @@ export type AuditTarget =
   | 'planSite'
   | 'planBuilding'
   | 'planFloor'
-  | 'planRack';
+  | 'planRack'
+  | 'manufacturer'
+  | 'rackModel';
 
 /** Objekt, vor der Aktion gelesen (beim Löschen ist es danach weg) */
 export interface ResolvedTarget {

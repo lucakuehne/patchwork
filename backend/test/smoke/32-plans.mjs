@@ -1,6 +1,6 @@
-// Smoke-Test, Bereich «Infrastruktur» (läuft über test/smoke.mjs, Entscheide vom 20.11. und 04.12.2026): Standorte,
+// Smoke-Test, Bereich «Infrastruktur» (läuft über test/smoke.mjs, Entscheide vom 20.11., 04.12. und 08.12.2026): Standorte,
 // Gebäude, Stockwerke; je Stockwerk Umriss, Flächen (Räume, Gänge …), Bauteile, Racks und Beschriftungen; die Liste der
-// Racks; ansehen mit «Infrastruktur ansehen», ändern mit «Infrastruktur bearbeiten»
+// Racks; Hersteller und Modelle; ansehen mit «Infrastruktur ansehen», ändern mit «Infrastruktur bearbeiten»
 import { api, assert, BASE, cookie, IVAN, loginAs, PNG, RUN, step } from './lib.mjs';
 
 const ADA = 'ada@test.local';
@@ -45,6 +45,8 @@ await step('Infrastruktur: ansehen mit «Infrastruktur ansehen», ändern mit «
   assert.ok(!(await api('GET', '/areas')).areas.includes('plans'), 'IT ohne «Pläne»');
   assert.match((await api('GET', '/plans', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
   assert.match((await api('GET', '/plans/racks', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
+  assert.match((await api('GET', '/plans/rack-models', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
+  assert.match((await api('GET', '/plans/manufacturers', undefined, { expect: [403] })).message, /Infrastruktur ansehen/);
   await loginAs(ADA, 'geheim-geheim');
   assert.ok((await api('GET', '/areas')).areas.includes('plans'), 'Admins immer');
   await api('PUT', '/settings/permissions', { it: [...base, 'plansView'] });
@@ -55,6 +57,11 @@ await step('Infrastruktur: ansehen mit «Infrastruktur ansehen», ändern mit «
   assert.match((await api('POST', '/plans/sites', { name: `Darf nicht ${RUN}` }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
   assert.match((await api('POST', `/plans/floors/${uuid()}/racks`, { name: 'Darf nicht' }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
   assert.match((await api('DELETE', `/plans/racks/${uuid()}`, undefined, { expect: [403] })).message, /Infrastruktur bearbeiten/);
+  assert.ok(Array.isArray(await api('GET', '/plans/rack-models')), 'IT sieht die Modelle');
+  assert.ok(Array.isArray(await api('GET', '/plans/manufacturers')), 'IT sieht die Hersteller');
+  assert.match((await api('POST', '/plans/manufacturers', { name: 'Darf nicht' }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
+  assert.match((await api('PUT', `/plans/rack-models/${uuid()}`, { name: 'Darf nicht' }, { expect: [403] })).message, /Infrastruktur bearbeiten/);
+  assert.match((await api('DELETE', `/plans/manufacturers/${uuid()}`, undefined, { expect: [403] })).message, /Infrastruktur bearbeiten/);
   await loginAs(ADA, 'geheim-geheim');
   await api('PUT', '/settings/permissions', before);
 });
@@ -268,6 +275,7 @@ await step('Infrastruktur: Racks im Plan; Vorgaben, Namen eindeutig im Stockwerk
       {
         ...rack,
         description: '',
+        modelId: null,
         kind: 'server',
         units: 42,
         numbering: 'bottom',
@@ -370,6 +378,95 @@ await step('Infrastruktur: Liste der Racks mit Ort und Raum; anlegen unter «Noc
   );
   assert.deepEqual((await mine()).map((r) => r.name), [`Rack ${RUN}`]);
   await api('DELETE', `/plans/floors/${ug}`);
+});
+
+await step('Infrastruktur: Hersteller und Modelle; ein Rack mit Modell übernimmt dessen Angaben, Änderungen gelten für alle; löschen nur unbenutzt', async () => {
+  const { og } = floorIds;
+  // Hersteller: Name eindeutig, Website mit http(s)
+  const apc = await api('POST', '/plans/manufacturers', { name: `APC ${RUN}`, website: 'https://www.apc.com', note: 'Lieferant' });
+  await api('POST', '/plans/manufacturers', { name: `apc ${RUN}` }, { expect: [409] });
+  assert.match((await api('POST', '/plans/manufacturers', { name: `X ${RUN}`, website: 'www.x.ch' }, { expect: [400] })).message, /http/);
+  const rittal = await api('POST', '/plans/manufacturers', { name: `Rittal ${RUN}` });
+  await api('PUT', `/plans/manufacturers/${rittal.id}`, { name: `Rittal ${RUN}`, website: 'https://www.rittal.ch' });
+  await api('PUT', `/plans/manufacturers/${rittal.id}`, { name: `APC ${RUN}` }, { expect: [409] });
+  await api('PUT', `/plans/manufacturers/${uuid()}`, { name: `Y ${RUN}` }, { expect: [404] });
+
+  // Modelle: Bezeichnung eindeutig je Hersteller, alle technischen Angaben eines Racks
+  const spec = { kind: 'network', units: 24, outerWidth: 800, outerDepth: 1000, outerHeight: 1200, weight: 60, maxWeight: 600, airflow: 'leftToRight', frontDoor: 'single', frontHinge: 'left', backDoor: 'double' };
+  const sx = await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'NetShelter SX', articleNumber: 'AR3100' });
+  assert.equal(sx.name, `APC ${RUN} NetShelter SX`);
+  await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'netshelter sx' }, { expect: [409] });
+  const other = await api('POST', '/plans/rack-models', { ...spec, manufacturerId: rittal.id, name: 'NetShelter SX' });
+  assert.match((await api('POST', '/plans/rack-models', { ...spec, kind: 'open2', manufacturerId: apc.id, name: 'Offen' }, { expect: [400] })).message, /offenes Rack hat keine Türen/);
+  assert.match((await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: 'Innen', innerHeight: 1300 }, { expect: [400] })).message, /Höhe innen grösser als aussen/);
+  await api('POST', '/plans/rack-models', { ...spec, manufacturerId: uuid(), name: 'Ohne Hersteller' }, { expect: [400] });
+  await api('POST', '/plans/rack-models', { ...spec, manufacturerId: apc.id, name: ' ' }, { expect: [400] });
+
+  // Rack mit Modell aus der Liste: die technischen Angaben kommen vom Modell, auch wenn andere mitgeschickt werden
+  const r = await api('POST', `/plans/floors/${og}/racks`, { name: 'Modell 1', outerWidth: 600, outerDepth: 600, outerHeight: 600, units: 10, modelId: sx.id });
+  let floor = await api('GET', `/plans/floors/${og}`);
+  let rack = floor.racks.find((x) => x.id === r.id);
+  assert.deepEqual(
+    [rack.modelId, rack.kind, rack.units, rack.outerWidth, rack.weight, rack.airflow, rack.frontDoor, rack.frontHinge, rack.backDoor],
+    [sx.id, 'network', 24, 800, 60, 'leftToRight', 'single', 'left', 'double'],
+    'Angaben vom Modell',
+  );
+  assert.match((await api('POST', `/plans/floors/${og}/racks`, { name: 'Modell 2', ...spec, modelId: uuid() }, { expect: [400] })).message, /Modell/);
+  // Im Plan ebenso: beim Speichern des Stockwerks gelten die Angaben des Modells
+  await saveContent(og, { ...editable(floor), racks: floor.racks.map((x) => (x.id === r.id ? { ...x, x: 15, y: 15, units: 30 } : x)) });
+  rack = (await api('GET', `/plans/floors/${og}`)).racks.find((x) => x.id === r.id);
+  assert.deepEqual([rack.x, rack.units], [15, 24], 'platziert, HE vom Modell');
+  // Liste der Racks: Modell als «Hersteller Bezeichnung» und der Hersteller
+  const listed = (await api('GET', '/plans/racks')).filter((x) => x.site === `Hauptsitz ${RUN}`);
+  assert.deepEqual(
+    listed.map((x) => [x.name, x.model, x.manufacturerId, x.manufacturer]),
+    [['Modell 1', `APC ${RUN} NetShelter SX`, apc.id, `APC ${RUN}`], [`Rack ${RUN}`, null, null, null]],
+  );
+
+  // Modell ändern: gilt sofort für alle seine Racks, die Lage bleibt
+  const changed = await api('PUT', `/plans/rack-models/${sx.id}`, { ...spec, units: 42, outerHeight: 2000, manufacturerId: apc.id, name: 'NetShelter SX', articleNumber: 'AR3100' });
+  assert.equal(changed.racks, 1);
+  rack = (await api('GET', `/plans/floors/${og}`)).racks.find((x) => x.id === r.id);
+  assert.deepEqual([rack.units, rack.outerHeight, rack.x, rack.y], [42, 2000, 15, 15], 'Änderung übernommen');
+  await api('PUT', `/plans/rack-models/${other.id}`, { ...spec, manufacturerId: apc.id, name: 'NetShelter SX' }, { expect: [409] });
+  await api('PUT', `/plans/rack-models/${uuid()}`, { ...spec, manufacturerId: apc.id, name: 'Neu' }, { expect: [404] });
+
+  // Listen mit Zählern, sortiert nach Hersteller und Bezeichnung
+  const models = (await api('GET', '/plans/rack-models')).filter((m) => m.manufacturer.endsWith(RUN));
+  assert.deepEqual(
+    models.map((m) => [m.manufacturer, m.name, m.articleNumber, m.units, m.rackCount]),
+    [[`APC ${RUN}`, 'NetShelter SX', 'AR3100', 42, 1], [`Rittal ${RUN}`, 'NetShelter SX', '', 24, 0]],
+  );
+  const makers = (await api('GET', '/plans/manufacturers')).filter((m) => m.name.endsWith(RUN));
+  assert.deepEqual(makers.map((m) => [m.name, m.website, m.note, m.modelCount]), [[`APC ${RUN}`, 'https://www.apc.com', 'Lieferant', 1], [`Rittal ${RUN}`, 'https://www.rittal.ch', '', 1]]);
+
+  // Löschen nur unbenutzt
+  assert.match((await api('DELETE', `/plans/rack-models/${sx.id}`, undefined, { expect: [409] })).message, /bei einem Rack eingetragen/);
+  assert.match((await api('DELETE', `/plans/manufacturers/${apc.id}`, undefined, { expect: [409] })).message, /noch ein Modell/);
+  // Ohne Modell: die Werte bleiben und sind wieder frei
+  const { id: _i, x: _x, y: _y, rotation: _r, ...details } = rack;
+  await api('PUT', `/plans/racks/${r.id}`, { ...details, modelId: null, units: 20 });
+  rack = (await api('GET', `/plans/floors/${og}`)).racks.find((x) => x.id === r.id);
+  assert.deepEqual([rack.modelId, rack.units, rack.outerHeight], [null, 20, 2000], 'ohne Modell');
+  await api('DELETE', `/plans/rack-models/${sx.id}`);
+  await api('DELETE', `/plans/rack-models/${sx.id}`, undefined, { expect: [404] });
+  await api('DELETE', `/plans/rack-models/${other.id}`);
+  await api('DELETE', `/plans/manufacturers/${apc.id}`);
+  await api('DELETE', `/plans/manufacturers/${rittal.id}`);
+  await api('DELETE', `/plans/manufacturers/${rittal.id}`, undefined, { expect: [404] });
+  await api('DELETE', `/plans/racks/${r.id}`);
+
+  const { entries } = await api('GET', '/admin/audit-log?area=plans&limit=100');
+  for (const [action, target] of [
+    ['Hersteller angelegt', `APC ${RUN}`],
+    ['Hersteller geändert', `Rittal ${RUN}`],
+    ['Modell angelegt', `APC ${RUN} NetShelter SX`],
+    ['Modell geändert (gilt für ein Rack)', `APC ${RUN} NetShelter SX`],
+    ['Modell gelöscht', `Rittal ${RUN} NetShelter SX`],
+    ['Hersteller gelöscht', `APC ${RUN}`],
+  ]) {
+    assert.ok(entries.some((e) => e.action === action && e.target === target), `Aktionsprotokoll: ${action} – ${target}`);
+  }
 });
 
 await step('Pläne: Aktionsprotokoll mit dem Weg, Löschen mit allem darunter', async () => {

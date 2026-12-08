@@ -2513,6 +2513,24 @@ await step('plaene', async () => {
   await tree.locator('.node.room').getByRole('button', { name: 'Sitzungszimmer Säntis', exact: true }).click();
   await page.locator('.details h2', { hasText: 'Sitzungszimmer Säntis' }).waitFor();
   await tree.locator('.node.room.active', { hasText: 'Sitzungszimmer Säntis' }).waitFor();
+  // Der Raum füllt die Ansicht fast (Wunsch vom 08.12.2026), nur ein schmaler Rand bleibt
+  {
+    const stage = await page.locator('.stage svg').first().boundingBox();
+    const room = await page.locator('.stage .area.selected').first().boundingBox();
+    const share = Math.max(room.width / stage.width, room.height / stage.height);
+    if (share < 0.65) throw new Error(`Raum füllt nur ${Math.round(share * 100)} % der Ansicht`);
+  }
+  // Dunkles Schema: Die Seite selbst bleibt dunkel (früher kehrte ein Filter für den hinterlegten Plan die ganze Seite um)
+  {
+    const before = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    const filter = await page.evaluate(() => getComputedStyle(document.documentElement).filter);
+    if (filter !== 'none') throw new Error(`Infrastruktur im dunklen Schema mit Filter auf der Seite: ${filter}`);
+    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    if (bg !== 'rgb(18, 21, 27)') throw new Error(`Infrastruktur im dunklen Schema: Hintergrund ${bg}`);
+    await shot('143-infrastruktur-dunkel');
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), before);
+  }
   // Rack beim Ansehen: anklicken zeigt die Angaben
   await page.getByRole('button', { name: 'Ganzes Stockwerk zeigen' }).click();
   await page.locator('.stage g.rack').click();
@@ -2768,6 +2786,97 @@ await step('racks', async () => {
   if (!(await page.locator('.stage g.rack.selected').count())) throw new Error('Rack im Plan nicht gewählt');
   // Nah am Rack: Türen vorne (einflüglig) und hinten (zweiflüglig) mit Bögen
   await shot('142-rack-tueren');
+});
+
+await step('modelle', async () => {
+  // Hersteller und Modelle (Entscheid vom 08.12.2026): anlegen; ein Rack mit Modell übernimmt dessen Angaben (gesperrt),
+  // eine Änderung am Modell gilt für seine Racks; verwendete lassen sich nicht löschen
+  const toast = (text) => page.locator('.toast', { hasText: text }).last().waitFor();
+  const dialog = page.locator('.dialog');
+  await page.goto(`${BASE}/infrastructure/racks`);
+  await page.locator('.infra-tab', { hasText: 'Hersteller' }).click();
+  await page.waitForURL(/\/infrastructure\/manufacturers$/);
+  await page.locator('td.none', { hasText: 'Noch keine Hersteller' }).waitFor();
+  await page.getByRole('button', { name: '+ Hersteller' }).click();
+  await dialog.locator('#manufacturer-name').fill('APC');
+  await dialog.locator('#manufacturer-website').fill('www.apc.com');
+  await dialog.locator('.error-text', { hasText: 'beginnt mit http' }).waitFor();
+  await dialog.locator('#manufacturer-website').fill('https://www.apc.com');
+  await dialog.locator('#manufacturer-note').fill('Lieferant: Musterhandel AG');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await toast('Hersteller «APC» angelegt');
+  const apcRow = page.locator('tr[data-manufacturer]', { hasText: 'APC' });
+  await apcRow.locator('a', { hasText: 'www.apc.com' }).waitFor();
+  await shot('144-hersteller');
+
+  // Modell anlegen: Hersteller vorgewählt (es gibt nur einen), alle technischen Angaben wie beim Rack
+  await page.locator('.infra-tab', { hasText: 'Modelle' }).click();
+  await page.waitForURL(/\/infrastructure\/models$/);
+  await page.getByRole('button', { name: '+ Modell' }).click();
+  await dialog.locator('.head h2', { hasText: 'Modell anlegen' }).waitFor();
+  if ((await dialog.locator('#model-form-manufacturer option:checked').innerText()).trim() !== 'APC') throw new Error('Hersteller nicht vorgewählt');
+  await dialog.locator('#model-form-name').fill('NetShelter SX 42U');
+  await dialog.locator('#model-form-article').fill('AR3100');
+  await dialog.locator('[data-field="model-form-outer-depth"]').fill('1070');
+  await dialog.locator('[data-field="model-form-outer-height"]').fill('1991');
+  await dialog.locator('#model-form-max-weight').fill('1360');
+  await dialog.locator('#model-form-front-door').selectOption('single');
+  await dialog.locator('#model-form-back-door').selectOption('double');
+  await shot('145-modell-anlegen');
+  await dialog.getByRole('button', { name: 'Anlegen' }).click();
+  await toast('Modell «APC NetShelter SX 42U» angelegt');
+  await dialog.locator('.head h2', { hasText: 'APC NetShelter SX 42U' }).waitFor();
+  const modelFacts = await dialog.locator('.facts').innerText();
+  for (const text of ['AR3100', 'Serverschrank', '42 HE', '600 × 1070 × 1991 mm', '1360 kg', 'einflüglig, Anschlag rechts', 'zweiflüglig']) {
+    if (!modelFacts.includes(text)) throw new Error(`Angaben des Modells ohne «${text}»: ${modelFacts}`);
+  }
+  await dialog.getByRole('button', { name: 'Schliessen' }).click();
+
+  // Rack «Core» bekommt das Modell: die Angaben kommen vom Modell und sind gesperrt
+  await page.locator('.infra-tab', { hasText: 'Racks' }).click();
+  await page.locator('tr[data-rack]', { hasText: 'Core' }).click();
+  await dialog.getByRole('button', { name: 'Bearbeiten' }).click();
+  await dialog.locator('#rack-form-model').selectOption({ label: 'APC NetShelter SX 42U' });
+  if (!(await dialog.locator('#rack-form-units').isDisabled())) throw new Error('Angaben trotz Modell änderbar');
+  if ((await dialog.locator('#rack-form-units').inputValue()) !== '42') throw new Error('HE nicht vom Modell');
+  await dialog.locator('.hint', { hasText: 'Die Angaben unten kommen vom Modell' }).waitFor();
+  await shot('146-rack-mit-modell');
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await toast('Gespeichert');
+  const rackFacts = await dialog.locator('.facts').innerText();
+  for (const text of ['APC NetShelter SX 42U', '42 HE', '600 × 1070 × 1991 mm']) {
+    if (!rackFacts.includes(text)) throw new Error(`Angaben des Racks ohne «${text}»: ${rackFacts}`);
+  }
+  await dialog.getByRole('button', { name: 'Schliessen' }).click();
+  await page.locator('tr[data-rack]', { hasText: 'Core' }).locator('td', { hasText: 'APC NetShelter SX 42U' }).waitFor();
+  await page.getByLabel('Hersteller', { exact: true }).selectOption({ label: 'APC' });
+  await page.locator('.count', { hasText: '1 von 1 Rack' }).waitFor();
+  await shot('147-racks-modell');
+
+  // Modell ändern: gilt sofort für das Rack; löschen geht nicht, solange es verwendet wird
+  await page.locator('.infra-tab', { hasText: 'Modelle' }).click();
+  const modelRow = page.locator('tr[data-model]', { hasText: 'NetShelter SX 42U' });
+  if (!(await modelRow.innerText()).trim().endsWith('1')) throw new Error(`Zahl der Racks fehlt: ${await modelRow.innerText()}`);
+  await modelRow.click();
+  await dialog.getByRole('button', { name: 'Bearbeiten' }).click();
+  await dialog.locator('.hint', { hasText: 'Änderungen gelten sofort für ein Rack mit diesem Modell' }).waitFor();
+  await dialog.locator('[data-field="model-form-outer-height"]').fill('2000');
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await toast('Gespeichert, gilt für ein Rack');
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await dialog.locator('.confirm', { hasText: 'noch bei einem Rack eingetragen' }).waitFor();
+  await dialog.locator('.confirm').getByRole('button', { name: 'Schliessen' }).click();
+  await dialog.getByRole('button', { name: 'Schliessen' }).click();
+  await page.locator('.infra-tab', { hasText: 'Racks' }).click();
+  await page.locator('tr[data-rack]', { hasText: 'Core' }).click();
+  await dialog.locator('.facts', { hasText: '600 × 1070 × 2000 mm' }).waitFor();
+  await dialog.getByRole('button', { name: 'Schliessen' }).click();
+  // Hersteller mit Modell: löschen geht nicht
+  await page.locator('.infra-tab', { hasText: 'Hersteller' }).click();
+  await apcRow.click();
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await dialog.locator('.confirm', { hasText: 'hat noch ein Modell' }).waitFor();
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 });
 
 await step('portal', async () => {

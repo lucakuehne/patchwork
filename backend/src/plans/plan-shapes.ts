@@ -87,6 +87,8 @@ export interface PlanRack {
   id: string;
   name: string;
   description: string;
+  /** Modell (Entscheid vom 08.12.2026); mit Modell kommen die technischen Angaben vom Modell */
+  modelId: string | null;
   kind: RackKind;
   units: number;
   numbering: 'bottom' | 'top';

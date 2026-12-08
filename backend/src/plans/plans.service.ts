@@ -2,16 +2,18 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { and, asc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { likePattern } from '../audit/audit-text';
 import { InjectDb, type Db } from '../db/db.module';
-import { planAreas, planBuildings, planFloors, planLabels, planRacks, planSites, type PlanFloorRow } from '../db/schema';
+import { manufacturers, planAreas, planBuildings, planFloors, planLabels, planRacks, planSites, rackModels, type PlanFloorRow } from '../db/schema';
 import { StorageService } from '../storage/storage.service';
 import { rackProblems, type FloorContent, type RackDetails } from './plan-content';
 import { pointInPolygon, type AreaKind, type PlanPoint, type PlanRack } from './plan-shapes';
+import { RackModelsService } from './rack-models.service';
 
 
 const rackColumns = {
   id: planRacks.id,
   name: planRacks.name,
   description: planRacks.description,
+  modelId: planRacks.modelId,
   kind: planRacks.kind,
   units: planRacks.units,
   numbering: planRacks.numbering,
@@ -50,6 +52,7 @@ export class PlansService {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly storage: StorageService,
+    private readonly models: RackModelsService,
   ) {}
 
   /** Baum: Standorte und Gebäude nach Namen, Stockwerke wie im Gebäude (oberstes zuerst), darunter die Räume */
@@ -311,7 +314,9 @@ export class PlansService {
           await tx.insert(planLabels).values(content.labels.map((l) => ({ id: l.id, floorId: id, text: l.text, x: l.x, y: l.y })));
         }
         await tx.delete(planRacks).where(eq(planRacks.floorId, id));
-        if (content.racks.length) await tx.insert(planRacks).values(content.racks.map((r) => ({ ...r, floorId: id })));
+        // Racks mit Modell: technische Angaben vom Modell (Entscheid vom 08.12.2026)
+        const racks = await this.models.applyModels(tx, content.racks);
+        if (racks.length) await tx.insert(planRacks).values(racks.map((r) => ({ ...r, floorId: id })));
         const [updated] = await tx
           .update(planFloors)
           .set({
@@ -371,11 +376,25 @@ export class PlansService {
   async racks() {
     const [rows, rooms] = await Promise.all([
       this.db
-        .select({ ...rackColumns, floorId: planFloors.id, floor: planFloors.name, building: planBuildings.name, site: planSites.name, floorPosition: planFloors.position, floorCreated: planFloors.createdAt })
+        .select({
+          ...rackColumns,
+          floorId: planFloors.id,
+          floor: planFloors.name,
+          building: planBuildings.name,
+          site: planSites.name,
+          floorPosition: planFloors.position,
+          floorCreated: planFloors.createdAt,
+          // Modell als «Hersteller Bezeichnung» (Entscheid vom 08.12.2026)
+          modelName: rackModels.name,
+          manufacturerId: manufacturers.id,
+          manufacturer: manufacturers.name,
+        })
         .from(planRacks)
         .innerJoin(planFloors, eq(planFloors.id, planRacks.floorId))
         .innerJoin(planBuildings, eq(planBuildings.id, planFloors.buildingId))
-        .innerJoin(planSites, eq(planSites.id, planBuildings.siteId)),
+        .innerJoin(planSites, eq(planSites.id, planBuildings.siteId))
+        .leftJoin(rackModels, eq(rackModels.id, planRacks.modelId))
+        .leftJoin(manufacturers, eq(manufacturers.id, rackModels.manufacturerId)),
       this.db.select({ floorId: planAreas.floorId, name: planAreas.name, points: planAreas.points }).from(planAreas).where(eq(planAreas.kind, 'room')),
     ]);
     const cmp = (a: string, b: string) => a.localeCompare(b, 'de', { numeric: true });
@@ -388,23 +407,25 @@ export class PlansService {
           a.floorCreated.getTime() - b.floorCreated.getTime() ||
           cmp(a.name, b.name),
       )
-      .map(({ floorPosition: _p, floorCreated: _c, ...r }) => ({
+      .map(({ floorPosition: _p, floorCreated: _c, modelName, ...r }) => ({
         ...r,
+        model: modelName && r.manufacturer ? `${r.manufacturer} ${modelName}` : null,
         room: r.x === null || r.y === null ? null : (rooms.find((a) => a.floorId === r.floorId && pointInPolygon([r.x!, r.y!], a.points as PlanPoint[]))?.name ?? null),
       }));
   }
 
   /** Rack in der Liste anlegen: im Stockwerk unter «Noch zu platzieren» (ohne Lage, Entscheid vom 04.12.2026) */
-  async createRack(floorId: string, details: RackDetails) {
-    const problems = rackProblems(details);
-    if (problems.length) throw new BadRequestException(problems.join('; '));
+  async createRack(floorId: string, input: RackDetails) {
     return this.db.transaction(async (tx) => {
+      const [details] = await this.models.applyModels(tx, [input]);
+      const problems = rackProblems(details!);
+      if (problems.length) throw new BadRequestException(problems.join('; '));
       const [floor] = await tx.select().from(planFloors).where(eq(planFloors.id, floorId)).for('update').limit(1);
       if (!floor) throw new NotFoundException('Stockwerk nicht gefunden');
       await this.assertRackName(tx, floorId, details.name);
       const [rack] = await tx
         .insert(planRacks)
-        .values({ ...details, id: crypto.randomUUID(), floorId, x: null, y: null, rotation: 0 })
+        .values({ ...details!, id: crypto.randomUUID(), floorId, x: null, y: null, rotation: 0 })
         .returning({ id: planRacks.id, name: planRacks.name });
       await tx.update(planFloors).set({ contentUpdatedAt: new Date() }).where(eq(planFloors.id, floorId));
       return rack!;
@@ -412,10 +433,11 @@ export class PlansService {
   }
 
   /** Rack in der Liste ändern; mit anderem Stockwerk steht es dort wieder unter «Noch zu platzieren» */
-  async updateRack(id: string, details: RackDetails, floorId?: string) {
-    const problems = rackProblems(details);
-    if (problems.length) throw new BadRequestException(problems.join('; '));
+  async updateRack(id: string, input: RackDetails, floorId?: string) {
     return this.db.transaction(async (tx) => {
+      const [details] = await this.models.applyModels(tx, [input]);
+      const problems = rackProblems(details!);
+      if (problems.length) throw new BadRequestException(problems.join('; '));
       const [rack] = await tx.select().from(planRacks).where(eq(planRacks.id, id)).for('update').limit(1);
       if (!rack) throw new NotFoundException('Rack nicht gefunden');
       const target = floorId ?? rack.floorId;
@@ -428,7 +450,7 @@ export class PlansService {
       await this.assertRackName(tx, target, details.name, id);
       const [updated] = await tx
         .update(planRacks)
-        .set({ ...details, floorId: target, ...position })
+        .set({ ...details!, floorId: target, ...position })
         .where(eq(planRacks.id, id))
         .returning({ id: planRacks.id, name: planRacks.name });
       // Beide Stockwerke gelten als geändert: ein gleichzeitiges Bearbeiten im Plan überschreibt nicht still

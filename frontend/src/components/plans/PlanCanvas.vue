@@ -8,6 +8,7 @@ import {
   isPlaced,
   VERTEX_SNAP,
   angleSnap,
+  areaFocusBox,
   bbox,
   connectedEnds,
   copyPoints,
@@ -60,18 +61,18 @@ const viewBox = computed(() => `${view.value.x} ${view.value.y} ${view.value.w} 
 const content = computed(() => editor.content.value);
 const uiFont = computed(() => 13 / px.value);
 
-function fit(box?: Box) {
+/** Ansicht auf einen Ausschnitt; ohne Angabe des Rands etwas Luft rundherum */
+function fit(box?: Box, padding?: number) {
   const b = box ?? editor.bounds.value ?? { x: 0, y: 0, w: 30, h: 18 };
-  const pad = Math.max(b.w, b.h) * 0.08 + 1;
+  const pad = padding ?? Math.max(b.w, b.h) * 0.08 + 1;
   view.value = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
 }
 
-/** Auf eine Fläche zoomen und sie kurz hervorheben (Suche) */
+/** Auf eine Fläche zoomen (sie füllt die Ansicht fast) und sie kurz hervorheben: Baum, Suche, Liste */
 function focusArea(id: string) {
   const area = content.value?.areas.find((a) => a.id === id);
   if (!area) return;
-  const b = bbox(area.points);
-  fit({ x: b.x - 4, y: b.y - 3, w: b.w + 8, h: b.h + 6 });
+  fit(areaFocusBox(area.points), 0);
   state.flashId = id;
   window.setTimeout(() => {
     if (state.flashId === id) state.flashId = null;

@@ -98,7 +98,7 @@ export const router = createRouter({
         { path: 'helpspot', name: 'admin-helpspot', component: () => import('./views/admin/AdminHelpSpot.vue') },
       ],
     },
-    // Infrastruktur (Entscheid vom 04.12.2026): Pläne (?floor=<id>&area=<id>&rack=<id>) und Racks
+    // Infrastruktur (Entscheide vom 04.12. und 08.12.2026): Pläne (?floor=<id>&area=<id>&rack=<id>), Racks, Modelle, Hersteller
     { path: '/infrastructure', redirect: '/infrastructure/plans' },
     {
       path: '/infrastructure/plans',
@@ -110,6 +110,18 @@ export const router = createRouter({
       path: '/infrastructure/racks',
       name: 'racks',
       component: () => import('./views/RacksView.vue'),
+      meta: { area: 'plans' },
+    },
+    {
+      path: '/infrastructure/models',
+      name: 'rack-models',
+      component: () => import('./views/RackModelsView.vue'),
+      meta: { area: 'plans' },
+    },
+    {
+      path: '/infrastructure/manufacturers',
+      name: 'manufacturers',
+      component: () => import('./views/ManufacturersView.vue'),
       meta: { area: 'plans' },
     },
     {

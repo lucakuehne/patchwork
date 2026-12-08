@@ -616,6 +616,8 @@ automatisch gesetzt.
 - **Belegung der Höheneinheiten** (welches Gerät in welcher HE) später als eigener Schritt.
 - **Baum:** Unter jedem Stockwerk stehen seine Räume (nur die Art «Raum», nach Namen, zu Beginn zugeklappt); ein Klick
   öffnet das Stockwerk und zeigt den Raum. Racks erscheinen nicht im Baum.
+  - Seit 08.12.2026 (gewünscht): Der Raum füllt die Ansicht fast, rundherum bleibt nur ein schmaler Rand (15 % der
+    längeren Seite, mindestens 75 cm). Gleich beim Sprung aus der Suche und aus der Liste der Flächen.
 - Details (bestätigt am 04.12.2026):
   - Ein neues Rack hat keinen vorgegebenen Namen: Im Plan ist das Feld «Name» leer und hat gleich den Fokus; speichern
     geht erst mit Namen.
@@ -656,6 +658,50 @@ automatisch gesetzt.
   Das Speichern eines Stockwerks ersetzt seine Racks; Änderungen in der Liste setzen den Stand des Stockwerks, damit ein
   gleichzeitiges Bearbeiten im Plan nicht still überschreibt. Die Schlüssel der Rechte (`plansView`, `plansEdit`) und des
   Bereichs (`plans`) bleiben, nur die Namen ändern sich.
+
+## Modelle und Hersteller von Racks (bestätigt am 08.12.2026)
+
+- **Reiter** «Modelle» und «Hersteller» unter «Infrastruktur» (neben «Pläne» und «Racks»), Adressen
+  `/infrastructure/models` und `/infrastructure/manufacturers`. Ansehen mit «Infrastruktur ansehen», anlegen, ändern
+  und löschen mit «Infrastruktur bearbeiten». Das Neue heisst «Modell», damit es nicht mit dem «Typ» eines Racks
+  (Serverschrank, Netzwerkschrank …) verwechselt wird.
+- **Hersteller:** Name (Pflicht, eindeutig), Website (beginnt mit http:// oder https://) und Bemerkung, beide freiwillig.
+  Allgemein gehalten, damit dieselbe Liste später auch für andere Geräte dient.
+- **Modell:** Hersteller und Bezeichnung (Pflicht, eindeutig je Hersteller), Artikelnummer (freiwillig) und **alle
+  Angaben eines Racks ausser Name, Beschreibung und Ort**: Typ, Höheneinheiten, Nummerierung, Aussen- und Innenmasse,
+  Gewicht, Maximalgewicht, Luftstrom und Türen (mit Anschlag).
+- **Rack mit Modell** (Variante b): Die Angaben kommen vom Modell und sind beim Rack gesperrt; eine Änderung am Modell
+  gilt sofort für alle seine Racks. Ohne Modell gibt man sie frei ein wie bisher. Einen Hersteller hat ein Rack nur über
+  sein Modell.
+- **Löschen:** Ein Hersteller mit Modellen bzw. ein Modell mit Racks lässt sich nicht löschen; die Meldung nennt, wie
+  viele es noch gibt.
+- **Anzeige:** Liste der Racks mit Spalte «Modell» («Hersteller Bezeichnung»), die Suche findet auch das Modell, Filter
+  nach Hersteller (sobald Racks mit Modell da sind). In den Angaben eines Racks zuerst «Modell». Liste der Modelle mit
+  Hersteller, Bezeichnung (darunter die Artikelnummer), Typ, HE, Aussenmassen und der Zahl der Racks; Liste der Hersteller
+  mit Name, Website, Bemerkung und der Zahl der Modelle.
+- Details (technisch bzw. naheliegend, nicht eigens abgestimmt):
+  - Wählt man beim Rack ein Modell, übernimmt es sofort dessen Angaben (auch im Plan sichtbar). Nimmt man das Modell
+    wieder weg («Ohne Modell»), bleiben die Werte stehen und sind wieder änderbar.
+  - Der Server kopiert die Angaben des Modells beim Anlegen und Ändern eines Racks und beim Speichern eines Stockwerks in
+    das Rack; was der Browser dazu mitschickt, zählt nicht. Eine Änderung am Modell schreibt die Angaben aller seiner
+    Racks neu; die Lage im Plan bleibt.
+  - Beim Ändern eines Modells mit Racks steht im Fenster «Änderungen gelten sofort für … Racks mit diesem Modell»; im
+    Aktionsprotokoll «Modell geändert (gilt für … Racks)».
+- Technisch: Tabellen `manufacturers` und `rack_models`, in `plan_racks` die Spalte `model_id` (Fremdschlüssel ohne
+  Löschen); die technischen Spalten sind bei Rack und Modell gleich (`rackSpecColumns` im Schema).
+
+## Beschriftung vieleckiger Flächen (Fehler behoben am 08.12.2026)
+
+- Name und Grösse einer Fläche standen im Schwerpunkt und richteten ihre Grösse nach der Breite der ganzen Fläche. Bei
+  Vielecken mit einspringenden Ecken (L, U …) liegt der Schwerpunkt oft ausserhalb oder knapp am Rand. Neu: Bei solchen
+  Flächen steht die Beschriftung dort, wo sie über ihre Höhe am meisten Breite hat (bei Gleichstand nahe am Schwerpunkt),
+  und die Schrift richtet sich nach dieser Breite. Rechtecke und andere konvexe Flächen bleiben wie bisher.
+
+## Darkmode unter «Infrastruktur» (Fehler behoben am 08.12.2026)
+
+- Die Regel, die einen hinterlegten Plan im dunklen Schema umkehrt, galt wegen `:global()` in einem `scoped`-Block für
+  die ganze Seite: Sobald «Infrastruktur» geladen war, erschien alles umgekehrt hell. Die Regel steht jetzt in einem
+  Block ohne `scoped`; die Prüfung im Browser kontrolliert das dunkle Schema unter «Infrastruktur».
 
 ## Druck der Pläne: mehr Massstäbe, ohne Kopf- und Fusszeile des Browsers (bestätigt am 25.11.2026)
 

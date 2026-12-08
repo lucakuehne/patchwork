@@ -9,11 +9,11 @@ import { RACK_KIND_LABELS, isPlaced } from '../plans/geometry';
 import { formatKg, newRackDetails, rackDetails, rackFacts, rackInnerProblems, type PlanRackDetails } from '../plans/racks';
 import { useSession } from '../stores/session';
 import { useToast } from '../stores/toast';
-import type { PlanRackListItem, PlanTreeSite } from '../types';
+import type { PlanRackListItem, PlanTreeSite, RackModel } from '../types';
 
 /**
- * Racks (Entscheid vom 04.12.2026): alle Racks mit Typ, Höheneinheiten, Ort (Standort · Gebäude · Stockwerk · Raum) und
- * Gewicht; Suche und Filter nach Standort, Gebäude und Stockwerk. Ein Klick zeigt die Angaben, «Im Plan zeigen» öffnet
+ * Racks (Entscheid vom 04.12.2026): alle Racks mit Modell, Typ, Höheneinheiten, Ort (Standort · Gebäude · Stockwerk ·
+ * Raum) und Gewicht; Suche und Filter nach Standort, Gebäude, Stockwerk und Hersteller (08.12.2026). Ein Klick zeigt die Angaben, «Im Plan zeigen» öffnet
  * den Plan beim Rack. Mit «Infrastruktur bearbeiten» anlegen, ändern und löschen; ein neues Rack (oder eines in einem
  * anderen Stockwerk) steht im Plan unter «Noch zu platzieren». Adresse: /infrastructure/racks?rack=<id>
  */
@@ -25,11 +25,16 @@ const canEdit = computed(() => session.can('plansEdit'));
 
 const racks = ref<PlanRackListItem[]>([]);
 const tree = ref<PlanTreeSite[]>([]);
+const models = ref<RackModel[]>([]);
 const loading = ref(true);
 const loadError = ref('');
 
 async function load() {
-  [racks.value, tree.value] = await Promise.all([api.get<PlanRackListItem[]>('/plans/racks'), api.get<PlanTreeSite[]>('/plans')]);
+  [racks.value, tree.value, models.value] = await Promise.all([
+    api.get<PlanRackListItem[]>('/plans/racks'),
+    api.get<PlanTreeSite[]>('/plans'),
+    api.get<RackModel[]>('/plans/rack-models'),
+  ]);
 }
 onMounted(async () => {
   try {
@@ -59,6 +64,13 @@ const filterSite = ref('');
 const filterBuilding = ref('');
 const filterFloor = ref('');
 const onlyUnplaced = ref(false);
+const filterManufacturer = ref('');
+/** Hersteller mit Racks, für den Filter */
+const manufacturers = computed(() => {
+  const map = new Map<string, string>();
+  for (const r of racks.value) if (r.manufacturerId && r.manufacturer) map.set(r.manufacturerId, r.manufacturer);
+  return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+});
 watch(filterSite, () => {
   filterBuilding.value = '';
   filterFloor.value = '';
@@ -73,11 +85,12 @@ const shown = computed(() => {
     if (filterBuilding.value && place?.buildingId !== filterBuilding.value) return false;
     if (filterFloor.value && r.floorId !== filterFloor.value) return false;
     if (onlyUnplaced.value && isPlaced(r)) return false;
+    if (filterManufacturer.value && r.manufacturerId !== filterManufacturer.value) return false;
     if (!q) return true;
-    return [r.name, r.description, r.room ?? '', RACK_KIND_LABELS[r.kind]].some((text) => text.toLowerCase().includes(q));
+    return [r.name, r.description, r.room ?? '', RACK_KIND_LABELS[r.kind], r.model ?? ''].some((text) => text.toLowerCase().includes(q));
   });
 });
-const filtered = computed(() => !!(search.value.trim() || filterSite.value || onlyUnplaced.value));
+const filtered = computed(() => !!(search.value.trim() || filterSite.value || onlyUnplaced.value || filterManufacturer.value));
 const countText = computed(() => {
   const n = shown.value.length;
   const total = racks.value.length;
@@ -226,6 +239,10 @@ async function saveForm() {
           <option value="">Alle Stockwerke</option>
           <option v-for="fl in floorsOf(filterSite, filterBuilding)" :key="fl.id" :value="fl.id">{{ fl.name }}</option>
         </select>
+        <select v-if="manufacturers.length" v-model="filterManufacturer" class="input" aria-label="Hersteller">
+          <option value="">Alle Hersteller</option>
+          <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
+        </select>
         <label class="checkbox small"><input v-model="onlyUnplaced" type="checkbox" /> Nur noch zu platzieren</label>
         <span class="spacer" />
         <span class="muted small count">{{ countText }}</span>
@@ -246,6 +263,7 @@ async function saveForm() {
           <thead>
             <tr>
               <th>Name</th>
+              <th>Modell</th>
               <th>Typ</th>
               <th class="num">HE</th>
               <th>Ort</th>
@@ -258,13 +276,14 @@ async function saveForm() {
                 <button class="name-btn" type="button" @click.stop="openDetail(r)">{{ r.name }}</button>
                 <div v-if="r.description" class="faint small desc">{{ r.description }}</div>
               </td>
+              <td :class="{ faint: !r.model }">{{ r.model ?? '–' }}</td>
               <td>{{ RACK_KIND_LABELS[r.kind] }}</td>
               <td class="num">{{ r.units }}</td>
               <td :class="{ unplaced: !isPlaced(r) }">{{ place(r) }}</td>
               <td class="num">{{ weights(r) }}</td>
             </tr>
             <tr v-if="!shown.length">
-              <td colspan="5" class="none faint">
+              <td colspan="6" class="none faint">
                 <template v-if="racks.length">Keine Racks gefunden.</template>
                 <template v-else-if="!hasFloors">Noch keine Racks. Lege zuerst unter «Pläne» einen Standort mit Gebäude und Stockwerk an.</template>
                 <template v-else>Noch keine Racks{{ canEdit ? '. Lege sie mit «+ Rack» oder im Plan mit dem Werkzeug «Rack» an.' : '.' }}</template>
@@ -281,7 +300,7 @@ async function saveForm() {
         <span class="muted small">{{ place(detail) }}</span>
         <p v-if="detail.description" class="description">{{ detail.description }}</p>
         <dl class="facts">
-          <template v-for="f in rackFacts(detail)" :key="f.label">
+          <template v-for="f in rackFacts(detail, detail.model)" :key="f.label">
             <dt>{{ f.label }}</dt>
             <dd>{{ f.value }}</dd>
           </template>
@@ -323,7 +342,7 @@ async function saveForm() {
           {{ form.id ? 'Im anderen Stockwerk kommt das Rack wieder' : 'Das Rack kommt im Plan des Stockwerks' }} unter «Noch zu platzieren»; dort setzt du es an
           seinen Platz.
         </span>
-        <RackFields :rack="form.details" id-prefix="rack-form" :name-taken="formNameTaken" />
+        <RackFields :rack="form.details" id-prefix="rack-form" :name-taken="formNameTaken" :models="models" />
         <div v-if="formError" class="error-box" role="alert">{{ formError }}</div>
         <button type="submit" hidden />
       </form>

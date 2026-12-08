@@ -92,10 +92,8 @@ const mm = (what: string) =>
 const mmOptional = (what: string) => mm(what).nullable().default(null);
 const kg = (what: string) => z.number().finite().min(0, `${what}: nicht negativ`).max(100000).nullable().default(null);
 
-/** Angaben eines Racks, im Plan und in der Liste (Entscheid vom 04.12.2026) */
-export const rackDetailsSchema = z.object({
-  name: z.string().trim().min(1, 'Ein Rack hat keinen Namen').max(NAME_MAX, `Name: höchstens ${NAME_MAX} Zeichen`),
-  description: z.string().trim().max(DESCRIPTION_MAX, `Beschreibung: höchstens ${DESCRIPTION_MAX} Zeichen`).default(''),
+/** Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheide vom 04.12. und 08.12.2026) */
+export const rackSpecSchema = z.object({
   kind: z.enum(RACK_KINDS).default('server'),
   units: z.number().int().min(1, 'Höheneinheiten: mindestens 1').max(60, 'Höheneinheiten: höchstens 60').default(42),
   numbering: z.enum(RACK_NUMBERINGS).default('bottom'),
@@ -113,17 +111,52 @@ export const rackDetailsSchema = z.object({
   backDoor: z.enum(RACK_DOORS).default('none'),
   backHinge: z.enum(RACK_HINGES).default('right'),
 });
+export type RackSpec = z.infer<typeof rackSpecSchema>;
+/** Schlüssel der technischen Angaben: Mit Modell kommen sie vom Modell */
+export const RACK_SPEC_KEYS = Object.keys(rackSpecSchema.shape) as (keyof RackSpec)[];
+/** Nur die technischen Angaben */
+export function rackSpec(r: RackSpec): RackSpec {
+  return Object.fromEntries(RACK_SPEC_KEYS.map((k) => [k, r[k]])) as RackSpec;
+}
+
+/** Angaben eines Racks, im Plan und in der Liste: Name, Beschreibung, Modell (freiwillig) und technische Angaben */
+export const rackDetailsSchema = rackSpecSchema.extend({
+  name: z.string().trim().min(1, 'Ein Rack hat keinen Namen').max(NAME_MAX, `Name: höchstens ${NAME_MAX} Zeichen`),
+  description: z.string().trim().max(DESCRIPTION_MAX, `Beschreibung: höchstens ${DESCRIPTION_MAX} Zeichen`).default(''),
+  modelId: z.uuid().nullable().default(null),
+});
 export type RackDetails = z.infer<typeof rackDetailsSchema>;
 
-/** Innenmasse höchstens so gross wie die Aussenmasse */
-export function rackProblems(r: RackDetails): string[] {
+/** Hersteller (Entscheid vom 08.12.2026): Name, Website und Bemerkung */
+export const manufacturerSchema = z.object({
+  name: z.string().trim().min(1, 'Name fehlt').max(NAME_MAX, `Name: höchstens ${NAME_MAX} Zeichen`),
+  website: z
+    .string()
+    .trim()
+    .max(200, 'Website: höchstens 200 Zeichen')
+    .refine((v) => !v || /^https?:\/\/\S+$/i.test(v), 'Die Website beginnt mit http:// oder https://')
+    .default(''),
+  note: z.string().trim().max(500, 'Bemerkung: höchstens 500 Zeichen').default(''),
+});
+export type ManufacturerInput = z.infer<typeof manufacturerSchema>;
+
+/** Modell eines Racks (Entscheid vom 08.12.2026): Hersteller, Bezeichnung, Artikelnummer und technische Angaben */
+export const rackModelSchema = rackSpecSchema.extend({
+  manufacturerId: z.uuid('Hersteller fehlt'),
+  name: z.string().trim().min(1, 'Bezeichnung fehlt').max(NAME_MAX, `Bezeichnung: höchstens ${NAME_MAX} Zeichen`),
+  articleNumber: z.string().trim().max(NAME_MAX, `Artikelnummer: höchstens ${NAME_MAX} Zeichen`).default(''),
+});
+export type RackModelInput = z.infer<typeof rackModelSchema>;
+
+/** Innenmasse höchstens so gross wie die Aussenmasse; offene Racks ohne Türen. «what»: z.B. «Rack «A1»» */
+export function rackProblems(r: RackSpec & { name: string }, what = `Rack «${r.name}»`): string[] {
   const inner = [
     ['Breite', r.innerWidth, r.outerWidth],
     ['Tiefe', r.innerDepth, r.outerDepth],
     ['Höhe', r.innerHeight, r.outerHeight],
   ] as const;
-  const problems = inner.filter(([, i, o]) => i !== null && i > o).map(([what]) => `Rack «${r.name}»: ${what} innen grösser als aussen`);
-  if (OPEN_RACK_KINDS.includes(r.kind) && (r.frontDoor !== 'none' || r.backDoor !== 'none')) problems.push(`Rack «${r.name}»: Ein offenes Rack hat keine Türen`);
+  const problems = inner.filter(([, i, o]) => i !== null && i > o).map(([dim]) => `${what}: ${dim} innen grösser als aussen`);
+  if (OPEN_RACK_KINDS.includes(r.kind) && (r.frontDoor !== 'none' || r.backDoor !== 'none')) problems.push(`${what}: Ein offenes Rack hat keine Türen`);
   return problems;
 }
 
@@ -205,7 +238,7 @@ export const floorContentSchema = z
     // Racks: Namen eindeutig im Stockwerk, Innenmasse höchstens so gross wie aussen
     const rackDuplicates = duplicateNames(c.racks.map((r) => r.name));
     if (rackDuplicates.length) issue(`Diese Racks gibt es im Stockwerk doppelt: «${rackDuplicates.join('», «')}»`);
-    for (const problem of c.racks.flatMap(rackProblems)) issue(problem);
+    for (const problem of c.racks.flatMap((r) => rackProblems(r))) issue(problem);
 
     // Umriss: Pflicht, sobald etwas im Stockwerk ist, und er umschliesst alles (Racks ohne Lage brauchen keinen)
     const placed = c.racks.filter((r): r is typeof r & { x: number; y: number } => r.x !== null && r.y !== null);

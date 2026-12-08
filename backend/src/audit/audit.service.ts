@@ -22,6 +22,8 @@ import {
   planBuildings,
   planFloors,
   planRacks,
+  manufacturers,
+  rackModels,
   planSites,
 } from '../db/schema';
 import { byKey, parseItemRef, type ItemKey } from '../items/item-ref';
@@ -165,6 +167,20 @@ export class AuditService {
           .where(eq(planRacks.id, id))
           .limit(1);
         return row ? { label: `${row.site} · ${row.building} · ${row.floor} · ${row.rack}`, itemId: null } : null;
+      }
+      // Hersteller und Modelle (Entscheid vom 08.12.2026)
+      case 'manufacturer': {
+        const [row] = await this.db.select({ name: manufacturers.name }).from(manufacturers).where(eq(manufacturers.id, id)).limit(1);
+        return row ? { label: row.name, itemId: null } : null;
+      }
+      case 'rackModel': {
+        const [row] = await this.db
+          .select({ manufacturer: manufacturers.name, name: rackModels.name })
+          .from(rackModels)
+          .innerJoin(manufacturers, eq(manufacturers.id, rackModels.manufacturerId))
+          .where(eq(rackModels.id, id))
+          .limit(1);
+        return row ? { label: `${row.manufacturer} ${row.name}`, itemId: null } : null;
       }
       default:
         return this.named(spec.target, id);

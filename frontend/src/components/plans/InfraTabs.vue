@@ -1,20 +1,30 @@
 <script setup lang="ts">
 /**
- * Kopf der Infrastruktur (Entscheid vom 04.12.2026): Titel und die Reiter «Pläne» und «Racks»; rechts daneben der Weg
- * bzw. weitere Angaben der Seite.
+ * Kopf der Infrastruktur (Entscheide vom 04.12. und 08.12.2026): Titel und die Reiter «Pläne», «Racks», «Modelle» und
+ * «Hersteller»; rechts daneben der Weg bzw. weitere Angaben der Seite.
  */
-defineProps<{ active: 'plans' | 'racks' }>();
+defineProps<{ active: 'plans' | 'racks' | 'models' | 'manufacturers' }>();
+const tabs = [
+  { key: 'plans', to: '/infrastructure/plans', label: 'Pläne' },
+  { key: 'racks', to: '/infrastructure/racks', label: 'Racks' },
+  { key: 'models', to: '/infrastructure/models', label: 'Modelle' },
+  { key: 'manufacturers', to: '/infrastructure/manufacturers', label: 'Hersteller' },
+] as const;
 </script>
 
 <template>
   <div class="infra-head">
     <h1>Infrastruktur</h1>
     <nav class="infra-tabs" aria-label="Infrastruktur">
-      <RouterLink to="/infrastructure/plans" class="infra-tab" :class="{ active: active === 'plans' }" :aria-current="active === 'plans' ? 'page' : undefined">
-        Pläne
-      </RouterLink>
-      <RouterLink to="/infrastructure/racks" class="infra-tab" :class="{ active: active === 'racks' }" :aria-current="active === 'racks' ? 'page' : undefined">
-        Racks
+      <RouterLink
+        v-for="t in tabs"
+        :key="t.key"
+        :to="t.to"
+        class="infra-tab"
+        :class="{ active: active === t.key }"
+        :aria-current="active === t.key ? 'page' : undefined"
+      >
+        {{ t.label }}
       </RouterLink>
     </nav>
     <slot />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateNames, floorContentSchema, polygonArea } from './plan-content';
+import { duplicateNames, floorContentSchema, manufacturerSchema, polygonArea, RACK_SPEC_KEYS, rackDetailsSchema, rackModelSchema, rackProblems, rackSpec } from './plan-content';
 import { pointInPolygon, segmentInPolygon, shapeInPolygon, type PlanPoint } from './plan-shapes';
 
 const rect = (x: number, y: number, w: number, h: number): PlanPoint[] => [
@@ -158,5 +158,41 @@ describe('Inhalt eines Stockwerks', () => {
     expect(message({ walls: [{ ...wall([0, 0], [4, 0]), align: 'left' }, { ...wall([4, 0], [4, 3]), align: 'right' }] })).toBeUndefined();
     expect(message({ walls: [{ ...wall([0, 0], [4, 0]), align: 'oben' }] })).toBeDefined();
     expect(floorContentSchema.parse(content({ walls: [wall([0, 0], [4, 0])] })).walls[0]?.align).toBe('center');
+  });
+});
+
+describe('Hersteller und Modelle (Entscheid vom 08.12.2026)', () => {
+  const model = (extra: Record<string, unknown> = {}) => ({
+    manufacturerId: '8f0a1c3e-4b5d-4e6f-9a7b-1c2d3e4f5a6b',
+    name: 'NetShelter SX',
+    outerWidth: 600,
+    outerDepth: 1070,
+    outerHeight: 1991,
+    ...extra,
+  });
+  const issue = (r: { success: boolean; error?: { issues: { message: string }[] } }) => (r.success ? undefined : r.error?.issues[0]?.message);
+
+  it('Hersteller: Name Pflicht, Website mit http(s), Rest freiwillig', () => {
+    expect(manufacturerSchema.parse({ name: ' APC ' })).toEqual({ name: 'APC', website: '', note: '' });
+    expect(issue(manufacturerSchema.safeParse({ name: '' }))).toBe('Name fehlt');
+    expect(issue(manufacturerSchema.safeParse({ name: 'APC', website: 'www.apc.com' }))).toBe('Die Website beginnt mit http:// oder https://');
+    expect(manufacturerSchema.parse({ name: 'APC', website: 'https://www.apc.com' }).website).toBe('https://www.apc.com');
+  });
+
+  it('Modell: Hersteller und Bezeichnung Pflicht, alle technischen Angaben wie beim Rack', () => {
+    const parsed = rackModelSchema.parse(model({ weight: 120, frontDoor: 'single', frontHinge: 'left' }));
+    expect(parsed).toMatchObject({ articleNumber: '', kind: 'server', units: 42, weight: 120, frontDoor: 'single', frontHinge: 'left', airflow: 'frontToBack' });
+    expect(issue(rackModelSchema.safeParse(model({ name: ' ' })))).toBe('Bezeichnung fehlt');
+    expect(issue(rackModelSchema.safeParse(model({ manufacturerId: 'x' })))).toBe('Hersteller fehlt');
+    expect(rackProblems(rackModelSchema.parse(model({ kind: 'open2', backDoor: 'double' })), 'Modell «X»')).toEqual(['Modell «X»: Ein offenes Rack hat keine Türen']);
+  });
+
+  it('technische Angaben eines Racks: ohne Name, Beschreibung, Modell und Lage', () => {
+    const r = rackDetailsSchema.parse({ name: 'A1', description: 'x', modelId: null, outerWidth: 600, outerDepth: 1000, outerHeight: 2000 });
+    const spec = rackSpec(r);
+    expect(Object.keys(spec).sort()).toEqual([...RACK_SPEC_KEYS].sort());
+    expect(spec).not.toHaveProperty('name');
+    expect(spec).not.toHaveProperty('modelId');
+    expect(RACK_SPEC_KEYS).toHaveLength(16);
   });
 });

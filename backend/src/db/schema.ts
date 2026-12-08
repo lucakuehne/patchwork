@@ -908,6 +908,64 @@ export const planAreas = pgTable(
   ],
 );
 
+/**
+ * Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheid vom 08.12.2026): Typ, Höheneinheiten, Nummerierung,
+ * Masse in mm, Gewichte in kg, Luftstrom und Türen. Je Aufruf neue Spalten, damit beide Tabellen eigene haben.
+ */
+const rackSpecColumns = () => ({
+  kind: text('kind').notNull().default('server'),
+  units: integer('units').notNull().default(42),
+  /** Höheneinheit 1 unten («bottom») oder oben («top») */
+  numbering: text('numbering').notNull().default('bottom'),
+  outerWidth: integer('outer_width').notNull(),
+  outerDepth: integer('outer_depth').notNull(),
+  outerHeight: integer('outer_height').notNull(),
+  innerWidth: integer('inner_width'),
+  innerDepth: integer('inner_depth'),
+  innerHeight: integer('inner_height'),
+  weight: doublePrecision('weight'),
+  maxWeight: doublePrecision('max_weight'),
+  airflow: text('airflow').notNull().default('frontToBack'),
+  /** Türen vorne und hinten: none, single (mit Anschlag left/right) oder double */
+  frontDoor: text('front_door').notNull().default('none'),
+  frontHinge: text('front_hinge').notNull().default('right'),
+  backDoor: text('back_door').notNull().default('none'),
+  backHinge: text('back_hinge').notNull().default('right'),
+});
+
+/** Hersteller (Entscheid vom 08.12.2026): allgemein, heute für Modelle von Racks, später auch für andere Geräte */
+export const manufacturers = pgTable(
+  'manufacturers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    website: text('website').notNull().default(''),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('manufacturers_name_uq').on(sql`lower(${t.name})`)],
+);
+
+/** Modelle von Racks (Entscheid vom 08.12.2026): Hersteller, Bezeichnung und alle technischen Angaben eines Racks */
+export const rackModels = pgTable(
+  'rack_models',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    manufacturerId: uuid('manufacturer_id')
+      .notNull()
+      .references(() => manufacturers.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    articleNumber: text('article_number').notNull().default(''),
+    ...rackSpecColumns(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('rack_models_manufacturer_idx').on(t.manufacturerId),
+    // Eine Bezeichnung je Hersteller, Gross-/Kleinschreibung egal
+    uniqueIndex('rack_models_manufacturer_name_uq').on(t.manufacturerId, sql`lower(${t.name})`),
+  ],
+);
+
 /** Racks eines Stockwerks (Entscheid vom 04.12.2026): Lage im Plan und Angaben; Masse in mm, Gewichte in kg */
 export const planRacks = pgTable(
   'plan_racks',
@@ -918,24 +976,9 @@ export const planRacks = pgTable(
       .references(() => planFloors.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
-    kind: text('kind').notNull().default('server'),
-    units: integer('units').notNull().default(42),
-    /** Höheneinheit 1 unten («bottom») oder oben («top») */
-    numbering: text('numbering').notNull().default('bottom'),
-    outerWidth: integer('outer_width').notNull(),
-    outerDepth: integer('outer_depth').notNull(),
-    outerHeight: integer('outer_height').notNull(),
-    innerWidth: integer('inner_width'),
-    innerDepth: integer('inner_depth'),
-    innerHeight: integer('inner_height'),
-    weight: doublePrecision('weight'),
-    maxWeight: doublePrecision('max_weight'),
-    airflow: text('airflow').notNull().default('frontToBack'),
-    /** Türen vorne und hinten: none, single (mit Anschlag left/right) oder double */
-    frontDoor: text('front_door').notNull().default('none'),
-    frontHinge: text('front_hinge').notNull().default('right'),
-    backDoor: text('back_door').notNull().default('none'),
-    backHinge: text('back_hinge').notNull().default('right'),
+    /** Modell (Entscheid vom 08.12.2026): Mit Modell sind die technischen Angaben eine Kopie des Modells */
+    modelId: uuid('model_id').references(() => rackModels.id, { onDelete: 'restrict' }),
+    ...rackSpecColumns(),
     /** Mitte in Metern und Drehung in Grad (Vorderseite vor dem Drehen unten); ohne Lage «noch zu platzieren» */
     x: doublePrecision('x'),
     y: doublePrecision('y'),
@@ -943,6 +986,7 @@ export const planRacks = pgTable(
   },
   (t) => [
     index('plan_racks_floor_idx').on(t.floorId),
+    index('plan_racks_model_idx').on(t.modelId),
     // Ein Name je Stockwerk, Gross-/Kleinschreibung egal
     uniqueIndex('plan_racks_floor_name_uq').on(t.floorId, sql`lower(${t.name})`),
   ],

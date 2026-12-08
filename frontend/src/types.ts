@@ -1156,6 +1156,8 @@ export interface PlanRack {
   id: string;
   name: string;
   description: string;
+  /** Modell (Entscheid vom 08.12.2026): mit Modell sind die technischen Angaben die des Modells */
+  modelId: string | null;
   kind: PlanRackKind;
   units: number;
   numbering: 'bottom' | 'top';
@@ -1179,6 +1181,25 @@ export interface PlanRack {
 }
 /** Rack mit Lage im Plan */
 export type PlacedRack = PlanRack & { x: number; y: number };
+/** Technische Angaben eines Racks, gleich bei Rack und Modell (Entscheid vom 08.12.2026) */
+export type PlanRackSpec = Omit<PlanRack, 'id' | 'name' | 'description' | 'modelId' | 'x' | 'y' | 'rotation'>;
+/** Hersteller (Entscheid vom 08.12.2026), mit der Zahl seiner Modelle */
+export interface Manufacturer {
+  id: string;
+  name: string;
+  website: string;
+  note: string;
+  modelCount: number;
+}
+/** Modell eines Racks: Hersteller, Bezeichnung, Artikelnummer und technische Angaben; mit der Zahl seiner Racks */
+export interface RackModel extends PlanRackSpec {
+  id: string;
+  manufacturerId: string;
+  manufacturer: string;
+  name: string;
+  articleNumber: string;
+  rackCount: number;
+}
 /** Rack in der Liste, mit Standort, Gebäude, Stockwerk und Raum (der Raum, in dem seine Mitte liegt) */
 export interface PlanRackListItem extends PlanRack {
   floorId: string;
@@ -1186,6 +1207,10 @@ export interface PlanRackListItem extends PlanRack {
   building: string;
   site: string;
   room: string | null;
+  /** Modell als «Hersteller Bezeichnung» und sein Hersteller (ohne Modell null) */
+  model: string | null;
+  manufacturerId: string | null;
+  manufacturer: string | null;
 }
 /** Tür oder Fenster in einer Wand: Mitte «offset» Meter nach dem Anfang a der Wand */
 export interface PlanOpening {

@@ -8,7 +8,7 @@ import {
   isPlaced,
   pointInPolygon,
 } from './geometry';
-import type { PlanArea, PlanRack } from '../types';
+import type { PlanArea, PlanRack, PlanRackSpec, RackModel } from '../types';
 
 /** Angaben eines Racks ohne Lage: so bearbeitet sie die Liste der Racks (Entscheid vom 04.12.2026) */
 export type PlanRackDetails = Omit<PlanRack, 'id' | 'x' | 'y' | 'rotation'>;
@@ -16,6 +16,12 @@ export type PlanRackDetails = Omit<PlanRack, 'id' | 'x' | 'y' | 'rotation'>;
 export const rackDetails = (r: PlanRackDetails): PlanRackDetails => ({
   name: r.name,
   description: r.description,
+  modelId: r.modelId,
+  ...rackSpec(r),
+});
+
+/** Technische Angaben (Entscheid vom 08.12.2026): bei einem Rack mit Modell kommen sie vom Modell */
+export const rackSpec = (r: PlanRackSpec): PlanRackSpec => ({
   kind: r.kind,
   units: r.units,
   numbering: r.numbering,
@@ -42,6 +48,15 @@ export function doorText(door: PlanRack['frontDoor'], hinge: PlanRack['frontHing
 
 export const newRackDetails = (name = ''): PlanRackDetails => ({ name, ...RACK_DEFAULTS });
 
+/** Modell wählen: Das Rack übernimmt seine technischen Angaben; ohne Modell bleiben die bisherigen Werte änderbar */
+export function chooseModel(r: PlanRackSpec & { modelId: string | null }, model: RackModel | null) {
+  r.modelId = model?.id ?? null;
+  if (model) Object.assign(r, rackSpec(model));
+}
+
+/** Modell in Worten: «Hersteller Bezeichnung» */
+export const modelLabel = (m: Pick<RackModel, 'manufacturer' | 'name'>) => `${m.manufacturer} ${m.name}`;
+
 /** Masse «600 × 1000 × 2000 mm»; fehlt eines, «–» an seiner Stelle; fehlen alle, null */
 export function formatDimensions(w: number | null, d: number | null, h: number | null): string | null {
   if (w === null && d === null && h === null) return null;
@@ -51,7 +66,7 @@ export function formatDimensions(w: number | null, d: number | null, h: number |
 export const formatKg = (v: number | null) => (v === null ? null : `${String(Math.round(v * 100) / 100).replace('.', ',')} kg`);
 
 /** Probleme der Innenmasse: innen grösser als aussen */
-export function rackInnerProblems(r: PlanRackDetails): string[] {
+export function rackInnerProblems(r: PlanRackSpec): string[] {
   const pairs: [string, number | null, number][] = [
     ['Breite', r.innerWidth, r.outerWidth],
     ['Tiefe', r.innerDepth, r.outerDepth],
@@ -60,9 +75,10 @@ export function rackInnerProblems(r: PlanRackDetails): string[] {
   return pairs.filter(([, inner, outer]) => inner !== null && inner > outer).map(([what]) => `${what} innen grösser als aussen`);
 }
 
-/** Angaben zum Ansehen: Bezeichnung und Wert, ohne leere */
-export function rackFacts(r: PlanRackDetails): { label: string; value: string }[] {
+/** Angaben zum Ansehen: Bezeichnung und Wert, ohne leere; mit Modell zuerst «Modell» */
+export function rackFacts(r: PlanRackSpec, model: string | null = null): { label: string; value: string }[] {
   const facts: { label: string; value: string | null }[] = [
+    { label: 'Modell', value: model },
     { label: 'Typ', value: RACK_KIND_LABELS[r.kind] },
     { label: 'Höheneinheiten', value: `${r.units} HE` },
     { label: 'Nummerierung', value: RACK_NUMBERING_LABELS[r.numbering] },

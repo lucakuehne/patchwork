@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areaFocusBox,
+  areaLabelSpot,
+  horizontalChord,
+  pointInPolygon,
   bbox,
   centroid,
   crossLines,
@@ -110,6 +114,43 @@ describe('Geometrie der Pläne', () => {
     expect([nextFloorName(undefined), nextFloorName('EG'), nextFloorName('2. OG'), nextFloorName('Dach')]).toEqual(['EG', '1. OG', '3. OG', '']);
     expect(duplicateNames(['Säntis', 'säntis ', 'Rigi', '', ''])).toEqual(['Säntis']);
     expect(formatNumber(24.46)).toBe('24,5');
+  });
+});
+
+describe('Springen auf eine Fläche', () => {
+  it('lässt nur einen schmalen Rand: 15 % der längeren Seite, mindestens 75 cm', () => {
+    expect(areaFocusBox(rectPoints(2, 3, 10, 4))).toEqual({ x: 0.5, y: 1.5, w: 13, h: 7 });
+    expect(areaFocusBox(rectPoints(0, 0, 2, 1))).toEqual({ x: -0.75, y: -0.75, w: 3.5, h: 2.5 });
+  });
+});
+
+describe('Beschriftung einer Fläche', () => {
+  it('Rechteck: in der Mitte, volle Breite', () => {
+    const spot = areaLabelSpot(rectPoints(0, 0, 6, 4));
+    expect(spot.point).toEqual([3, 2]);
+    expect(spot.width).toBeCloseTo(6);
+  });
+  it('L-förmige Fläche: Schwerpunkt liegt ausserhalb, die Beschriftung im breiten Schenkel', () => {
+    const l: [number, number][] = [[0, 0], [10, 0], [10, 2], [2, 2], [2, 10], [0, 10]];
+    expect(pointInPolygon([3.22, 3.22], l)).toBe(false);
+    const spot = areaLabelSpot(l);
+    expect(pointInPolygon(spot.point, l)).toBe(true);
+    // im waagrechten Schenkel (0..10 × 0..2), nicht im schmalen senkrechten
+    expect(spot.point[1]).toBeLessThan(2);
+    expect(spot.width).toBeGreaterThan(5);
+  });
+  it('U-förmige Fläche: Beschriftung im Boden des U', () => {
+    const u: [number, number][] = [[0, 0], [9, 0], [9, 6], [7, 6], [7, 2], [2, 2], [2, 6], [0, 6]];
+    const spot = areaLabelSpot(u);
+    expect(pointInPolygon(spot.point, u)).toBe(true);
+    expect(spot.point[1]).toBeLessThan(2);
+    expect(spot.width).toBeGreaterThan(4);
+  });
+  it('waagrechte Strecke im Vieleck', () => {
+    const l: [number, number][] = [[0, 0], [10, 0], [10, 2], [2, 2], [2, 10], [0, 10]];
+    expect(horizontalChord(l, 5, 1)).toEqual([0, 10]);
+    expect(horizontalChord(l, 1, 5)).toEqual([0, 2]);
+    expect(horizontalChord(l, 5, 5)).toBeNull();
   });
 });
 

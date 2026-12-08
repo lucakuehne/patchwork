@@ -9,7 +9,7 @@ import PlanPrint from '../components/plans/PlanPrint.vue';
 import PlanTree from '../components/plans/PlanTree.vue';
 import InfraTabs from '../components/plans/InfraTabs.vue';
 import RackFields from '../components/plans/RackFields.vue';
-import { rackFacts, rackRoom } from '../plans/racks';
+import { modelLabel, rackFacts, rackRoom } from '../plans/racks';
 import { usePlanEditor, type PlanSelection, type PlanTool } from '../plans/editor';
 import {
   AREA_KIND_LABELS,
@@ -34,7 +34,7 @@ import {
 import { imageSize, openPdf, type PdfPages } from '../plans/pdf';
 import { useSession } from '../stores/session';
 import { useToast } from '../stores/toast';
-import type { PlanFloor, PlanOpeningKind, PlanSearchHit, PlanTreeSite } from '../types';
+import type { PlanFloor, PlanOpeningKind, PlanSearchHit, PlanTreeSite, RackModel } from '../types';
 
 /**
  * Pläne (Entscheide vom 20.11.2026, Infrastruktur seit 04.12.2026): Standorte, Gebäude, Stockwerke und Räume; je
@@ -59,9 +59,15 @@ const floor = computed(() => state.floor);
 const editing = computed(() => editor.editing.value);
 const path = computed(() => (floor.value ? `${floor.value.site.name} · ${floor.value.building.name} · ${floor.value.name}` : ''));
 
+/** Modelle der Racks (Entscheid vom 08.12.2026): zum Wählen beim Bearbeiten und für die Angaben */
+const models = ref<RackModel[]>([]);
 async function loadTree() {
-  tree.value = await api.get<PlanTreeSite[]>('/plans');
+  [tree.value, models.value] = await Promise.all([api.get<PlanTreeSite[]>('/plans'), api.get<RackModel[]>('/plans/rack-models')]);
 }
+const rackModelName = (modelId: string | null) => {
+  const m = models.value.find((x) => x.id === modelId);
+  return m ? modelLabel(m) : null;
+};
 const firstFloorId = () => tree.value.flatMap((s) => s.buildings.flatMap((b) => b.floors))[0]?.id ?? null;
 const floorExists = (id: string) => tree.value.some((s) => s.buildings.some((b) => b.floors.some((f) => f.id === id)));
 
@@ -945,7 +951,7 @@ function print() {
         <template v-else-if="rack">
           <template v-if="editing">
             <h2>Rack</h2>
-            <RackFields :rack="rack" id-prefix="plan-rack" :name-taken="rackNameTaken" />
+            <RackFields :rack="rack" id-prefix="plan-rack" :name-taken="rackNameTaken" :models="models" />
             <div class="field">
               <label for="plan-rack-rotation">Drehung in Grad</label>
               <div class="row">
@@ -976,7 +982,7 @@ function print() {
             <dl class="facts">
               <dt>Raum</dt>
               <dd>{{ rackPlace }}</dd>
-              <template v-for="f in rackFacts(rack)" :key="f.label">
+              <template v-for="f in rackFacts(rack, rackModelName(rack.modelId))" :key="f.label">
                 <dt>{{ f.label }}</dt>
                 <dd>{{ f.value }}</dd>
               </template>

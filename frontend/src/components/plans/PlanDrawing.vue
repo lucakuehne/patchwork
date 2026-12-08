@@ -4,7 +4,7 @@ import {
   AREA_KIND_LABELS,
   AREA_WITHOUT_SIZE,
   bbox,
-  centroid,
+  areaLabelSpot,
   crossLines,
   formatNumber,
   labelSize,
@@ -52,10 +52,12 @@ const ve = computed(() => (props.print ? undefined : 'non-scaling-stroke'));
 
 const areas = computed(() =>
   props.content.areas.map((a: PlanArea) => {
-    const [cx, cy] = centroid(a.points);
+    // Bei Vielecken mit einspringenden Ecken nicht im Schwerpunkt, sondern dort, wo die Beschriftung Platz hat
+    const spot = areaLabelSpot(a.points);
+    const [cx, cy] = spot.point;
     const named = !!a.name.trim();
     const title = named ? a.name.trim() : AREA_KIND_LABELS[a.kind];
-    const fs = labelSize(title, bbox(a.points).w) * (named ? 1 : 0.85);
+    const fs = labelSize(title, spot.width) * (named ? 1 : 0.85);
     const marks = a.kind === 'stairs' ? stairLines(a.points) : a.kind === 'elevator' || a.kind === 'shaft' ? crossLines(a.points) : [];
     return {
       ...a,
@@ -297,9 +299,6 @@ const racks = computed(() =>
 }
 .plan-image {
   opacity: 0.6;
-}
-:global(:root[data-theme='dark']) .plan-drawing:not(.print) .plan-image {
-  filter: invert(0.9) hue-rotate(180deg);
 }
 .outline {
   fill: color-mix(in srgb, var(--text) 4%, transparent);
@@ -606,5 +605,13 @@ const racks = computed(() =>
 .print .area-size,
 .print .free-label {
   fill: #5d6879;
+}
+</style>
+
+<style>
+/* Hinterlegter Plan im dunklen Schema umgekehrt. Bewusst ohne «scoped»: «:global(…) .x» verwirft in Vue alles nach
+   :global(), dann wurde die ganze Seite umgekehrt (Fehler bis 08.12.2026) */
+:root[data-theme='dark'] .plan-drawing:not(.print) .plan-image {
+  filter: invert(0.9) hue-rotate(180deg);
 }
 </style>
